@@ -1,11 +1,14 @@
 const https = require('https');
 
-// Allowed models — whitelist to prevent abuse
-const ALLOWED_MODELS = {
-  'claude-sonnet-4-5': true,
-  'claude-haiku-4-5':  true,
+// Allowed models. Old names are mapped to current ones (claude-sonnet-4-5 was retired 2026-11-30)
+const MODEL_MAP = {
+  'claude-sonnet-4-5':           'claude-sonnet-5-5',
+  'claude-sonnet-4-5-20251022':  'claude-sonnet-5-5',
+  'claude-sonnet-5-5':           'claude-sonnet-5-5',
+  'claude-haiku-4-5':            'claude-haiku-4-5',
+  'claude-haiku-5-5':            'claude-haiku-5-5',
 };
-const DEFAULT_MODEL = 'claude-sonnet-4-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
 
 function httpsPost(url, headers, body) {
   return new Promise((resolve, reject) => {
@@ -45,7 +48,7 @@ module.exports = async function handler(req, res) {
   if (!messages || !Array.isArray(messages)) return res.status(400).json({ error: 'messages required' });
 
   // #9 tiered model — validate, default to sonnet
-  const selectedModel = (model && ALLOWED_MODELS[model]) ? model : DEFAULT_MODEL;
+  const selectedModel = (model && MODEL_MAP[model]) ? MODEL_MAP[model] : DEFAULT_MODEL;
 
   const body = {
     model: selectedModel,
@@ -120,7 +123,7 @@ module.exports = async function handler(req, res) {
     if (result.data.content) {
       const textBlocks = result.data.content.filter(b => b.type === 'text');
       let fullText = textBlocks.map(b => b.text).join('');
-      fullText = fullText.replace(/]*>([\s\S]*?)<\/antml:cite>/gi, '$1').replace(/<\/?antml:cite[^>]*>/gi, '');
+      fullText = fullText.replace(/<cite[^>]*>([\s\S]*?)<\/cite>/gi, '$1').replace(/<\/?cite[^>]*>/gi, '');
       result.data._cleanText = fullText;
     }
 
