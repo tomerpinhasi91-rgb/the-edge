@@ -164,7 +164,7 @@ function CompanyResearch({ user, saveAccount, showToast, setActiveId, setView, s
       const result = await callAI(prompt, [{ role: 'user', content: 'Search data:\n\n' + context }], 3000, false)
       const parsed = extractJSON(result)
       if (parsed && parsed.name) { setProfile(parsed); setStatus('Found: ' + parsed.name) }
-      else { setStatus('Could not build profile — try a more specific search'); }
+      else { setStatus('Could not build profile. DEBUG len=' + (result ? result.length : 0) + ' ctx=' + context.length + ' raw: ' + String(result || '').slice(0, 400)); }
     } catch (e) { showToast(e.message, 'error'); setStatus('Search failed') }
     setLoading(false)
   }
