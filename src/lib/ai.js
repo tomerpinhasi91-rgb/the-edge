@@ -231,22 +231,22 @@ export const callAIStream = async (system, messages, maxTokens = 800, onChunk, m
 }
 
 // ── Serper search ────────────────────────────────────────────────
-export const serperSearch = async (query, dateRestrict = true) => {
+export const serperSearch = async (query, dateRestrict = true, opts = {}) => {
   const res = await fetch('/api/serper', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, dateRestrict })
+    body: JSON.stringify({ query, dateRestrict, ...opts })
   })
   if (!res.ok) throw new Error('Serper search failed')
   return res.json()
 }
 
 // ── Serper Maps search — returns real businesses from Google Maps ──
-export const serperMapsSearch = async (query) => {
+export const serperMapsSearch = async (query, num = 10) => {
   const res = await fetch('/api/serper', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, type: 'maps', num: 10 })
+    body: JSON.stringify({ query, type: 'maps', num })
   })
   if (!res.ok) throw new Error('Serper maps search failed')
   return res.json()
