@@ -58,6 +58,28 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireUser(req, res))) return
 
+  // Mobile numbers only (Lusha), for the people the rep picks — one click, one person, no Hunter credits
+  if (req.body && req.body.phonesOnly) {
+    if (!process.env.LUSHA_API_KEY) return res.status(400).json({ error: 'Mobile lookups are not set up (LUSHA_API_KEY missing)' })
+    const domain = cleanDomain(req.body.domain)
+    if (!domain) return res.status(400).json({ error: "Add the company's website first (Edit), so Lusha knows which company" })
+    const people = (req.body.people || []).filter(p => p && p.name).slice(0, LUSHA_MAX).map(p => ({ ...p }))
+    let used = 0
+    for (const p of people) {
+      const { first, last } = splitName(p.name)
+      if (!first || !last) continue
+      used++
+      const d = await lusha({ firstName: first, lastName: last, companyDomain: domain })
+      const data = d && d.contact && d.contact.data
+      if (!data) continue
+      const nums = data.phoneNumbers || []
+      const best = nums.find(n => n.phoneType === 'Mobile' && !n.doNotCall) || nums.find(n => !n.doNotCall)
+      if (best) { p.phone = best.number; p.phoneType = best.phoneType }
+      if (!p.email) { const em = (data.emailAddresses || []).find(e => e.emailType === 'work') || (data.emailAddresses || [])[0]; if (em) { p.email = em.email || em.address; p.emailSource = 'Lusha' } }
+    }
+    return res.status(200).json({ people, used: { lusha: used } })
+  }
+
   const { company = '', domain: givenDomain = '', people: givenPeople = [], discover = true, titles, maxFinder, maxVerify, phones = false } = req.body || {}
   const finderCap = Math.min(MAX_FINDER, Number.isInteger(maxFinder) ? maxFinder : MAX_FINDER)
   const verifyCap = Math.min(MAX_VERIFY, Number.isInteger(maxVerify) ? maxVerify : MAX_VERIFY)
@@ -182,7 +204,7 @@ module.exports = async function handler(req, res) {
     }))
     for (const p of people) if (p.email && !p.verification && (p.confidence || 0) >= 90) p.verification = 'high-confidence'
 
-    return res.status(200).json({ domain, pattern, people, used })
+    return res.status(200).json({ domain, pattern, people, used, providers: { lusha: !!process.env.LUSHA_API_KEY, apollo: !!process.env.APOLLO_API_KEY } })
   } catch (e) {
     console.error('Waterfall error:', e.message)
     return res.status(500).json({ error: e.message })
