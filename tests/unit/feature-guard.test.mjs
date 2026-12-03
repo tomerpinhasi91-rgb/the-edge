@@ -11,7 +11,7 @@ const MUST_HAVE = {
   'src/views/AdminView.jsx': ['adminFetch', 'NightlySweepCard', 'ServiceHealthCard'],
   'api/admin-data.js': ['requireAdmin'],
   'api/admin-users.js': ['requireAdmin'],
-  'api/health.js': ['requireAdmin'],
+  'api/_r_health.js': ['requireAdmin'],
 }
 for (const [file, markers] of Object.entries(MUST_HAVE)) {
   test(`${file} still has its features`, () => {

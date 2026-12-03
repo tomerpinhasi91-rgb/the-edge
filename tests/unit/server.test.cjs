@@ -17,8 +17,8 @@ test('contact waterfall: finds, matches, verifies and respects credit caps', asy
     return { ok: false }
   }
   process.env.HUNTER_API_KEY = 'x'
-  delete require.cache[api('contacts-waterfall.js')]
-  const handler = require(api('contacts-waterfall.js'))
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const handler = require(api('_r_contacts-waterfall.js'))
   const res = { setHeader() {}, status(c) { this.c = c; return this }, json(b) { this.b = b; return this }, end() { return this } }
   await handler({ method: 'POST', headers: {}, body: { company: 'Acme Foods', people: [{ name: 'Bob Lee' }], maxFinder: 1 } }, res)
   assert.equal(res.c, 200)
