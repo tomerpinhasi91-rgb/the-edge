@@ -1,26 +1,67 @@
 {
-  "name": "the edge — Intelligence that closes deals",
-  "short_name": "the edge",
-  "description": "B2B sales intelligence for high-ticket reps",
-  "start_url": "/",
+  "id": "/",
+  "name": "The Edge \u2014 Intelligence that closes deals",
+  "short_name": "The Edge",
+  "description": "Sales intelligence for B2B reps: research companies, find decision-makers, catch buying triggers, and work your pipeline with an AI assistant.",
+  "start_url": "/?source=app",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0a1f17",
-  "theme_color": "#0F6E56",
+  "orientation": "portrait",
+  "background_color": "#1B2A4A",
+  "theme_color": "#1B2A4A",
+  "lang": "en-AU",
+  "dir": "ltr",
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' fill='%230F6E56' rx='42'/><text x='96' y='130' font-family='system-ui,sans-serif' font-size='90' font-weight='700' fill='white' text-anchor='middle'>te</text></svg>",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' fill='%230F6E56' rx='112'/><text x='256' y='350' font-family='system-ui,sans-serif' font-size='240' font-weight='700' fill='white' text-anchor='middle'>te</text></svg>",
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "categories": ["business", "productivity"],
-  "screenshots": []
+  "screenshots": [
+    {
+      "src": "/screens/research.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Company research with signals and decision-makers"
+    },
+    {
+      "src": "/screens/triggers.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Buying triggers in your territory"
+    },
+    {
+      "src": "/screens/assistant.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "AI assistant that logs calls and sets reminders"
+    }
+  ]
 }
