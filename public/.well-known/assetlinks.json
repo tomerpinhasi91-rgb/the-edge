@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.the_edge_b2b.twa",
+      "sha256_cert_fingerprints": ["72:AC:F1:E2:F1:1B:8B:A7:05:2D:DA:69:E8:F5:2B:77:D3:7E:B3:6B:32:A7:A5:D9:E1:1E:56:A6:02:03:AD:88"]
+    }
+  }
+]
