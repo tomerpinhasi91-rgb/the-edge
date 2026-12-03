@@ -58,6 +58,42 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireUser(req, res))) return
 
+  // Which optional providers are switched on (lets the app show the right buttons)
+  if (req.body && req.body.statusOnly) {
+    return res.status(200).json({ providers: { hunter: !!process.env.HUNTER_API_KEY, lusha: !!process.env.LUSHA_API_KEY, apollo: !!process.env.APOLLO_API_KEY } })
+  }
+
+  // Email for one chosen person: Hunter finder → Lusha (if set up) → verify. Costs at most a few credits.
+  if (req.body && req.body.emailOnly) {
+    const domain = cleanDomain(req.body.domain)
+    if (!domain) return res.status(400).json({ error: "Add the company's website first (Edit), so we know their email domain" })
+    const p = { ...((req.body.people || [])[0] || {}) }
+    const { first, last } = splitName(p.name)
+    if (!first || !last) return res.status(400).json({ error: 'Need a first and last name' })
+    const used = { finder: 0, lusha: 0, verify: 0 }
+    if (process.env.HUNTER_API_KEY) {
+      used.finder++
+      const f = await hunter('/v2/email-finder?domain=' + encodeURIComponent(domain) + '&first_name=' + encodeURIComponent(first) + '&last_name=' + encodeURIComponent(last))
+      if (f && f.email) { p.email = f.email; p.confidence = f.score || 0; p.emailSource = 'Hunter' }
+    }
+    if (!p.email && process.env.LUSHA_API_KEY) {
+      used.lusha++
+      const d = await lusha({ firstName: first, lastName: last, companyDomain: domain })
+      const data = d && d.contact && d.contact.data
+      const em = data && ((data.emailAddresses || []).find(e => e.emailType === 'work') || (data.emailAddresses || [])[0])
+      if (em) { p.email = em.email || em.address; p.confidence = 80; p.emailSource = 'Lusha' }
+      const nums = (data && data.phoneNumbers) || []
+      const best = nums.find(n => n.phoneType === 'Mobile' && !n.doNotCall) || nums.find(n => !n.doNotCall)
+      if (best && !p.phone) { p.phone = best.number; p.phoneType = best.phoneType } // Lusha returned it anyway — keep it
+    }
+    if (p.email && (p.confidence || 0) < 90 && process.env.HUNTER_API_KEY) {
+      used.verify++
+      const v = await hunter('/v2/email-verifier?email=' + encodeURIComponent(p.email))
+      if (v && v.status) { p.verification = v.status; if (v.status === 'valid' && v.score) p.confidence = Math.max(p.confidence || 0, v.score) }
+    } else if (p.email) p.verification = 'high-confidence'
+    return res.status(200).json({ people: [p], used })
+  }
+
   // Mobile numbers only (Lusha), for the people the rep picks — one click, one person, no Hunter credits
   if (req.body && req.body.phonesOnly) {
     if (!process.env.LUSHA_API_KEY) return res.status(400).json({ error: 'Mobile lookups are not set up (LUSHA_API_KEY missing)' })

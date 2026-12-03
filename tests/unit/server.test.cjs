@@ -73,3 +73,25 @@ test('mobile lookup (Lusha) picks a mobile and only runs for the chosen person',
   assert.equal(res.b.people[0].phone, '+61 400 000 000')
   assert.deepEqual(calls, ['api.lusha.com'])
 })
+
+test('email lookup for one person: Hunter first, falls back to Lusha, then verifies', async () => {
+  const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  auth.requireUser = async () => ({ id: 'u1' })
+  const calls = []
+  shared.request = async (host, p) => {
+    calls.push(host + p.split('?')[0])
+    if (p.startsWith('/v2/email-finder')) return { ok: true, data: { data: { email: null } } }
+    if (host === 'api.lusha.com') return { ok: true, data: { contact: { data: { emailAddresses: [{ email: 'kim@acme.com.au', emailType: 'work' }], phoneNumbers: [] } } } }
+    if (p.startsWith('/v2/email-verifier')) return { ok: true, data: { data: { status: 'valid', score: 94 } } }
+    return { ok: false }
+  }
+  process.env.HUNTER_API_KEY = 'h'; process.env.LUSHA_API_KEY = 'l'
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const handler = require(api('_r_contacts-waterfall.js'))
+  const res = { setHeader() {}, status(c) { this.c = c; return this }, json(b) { this.b = b; return this }, end() { return this } }
+  await handler({ method: 'POST', headers: {}, body: { emailOnly: true, domain: 'acme.com.au', people: [{ name: 'Kim Ng' }] } }, res)
+  assert.equal(res.c, 200)
+  assert.equal(res.b.people[0].email, 'kim@acme.com.au')
+  assert.equal(res.b.people[0].verification, 'valid')
+  assert.deepEqual(calls, ['api.hunter.io/v2/email-finder', 'api.lusha.com/v2/person', 'api.hunter.io/v2/email-verifier'])
+})

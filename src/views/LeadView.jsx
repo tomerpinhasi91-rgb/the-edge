@@ -12,7 +12,8 @@ import { ReminderCard } from '../components/shared/EmailsTab'
 import MarketIntelPanel from '../components/shared/MarketIntelPanel'
 import Modal from '../components/ui/Modal'
 import Spinner from '../components/ui/Spinner'
-import ContactWaterfall from '../components/shared/ContactWaterfall'
+import ContactWaterfall, { STATUS_LABEL } from '../components/shared/ContactWaterfall'
+import ContactLookup, { useProviders } from '../components/shared/ContactLookup'
 import OnePager from '../components/shared/OnePager'
 
 const ROLES = ['Champion', 'Economic Buyer', 'Influencer', 'Blocker', 'User', 'Technical Buyer']
@@ -443,6 +444,7 @@ function LeadContacts({ lead, save, showToast }) {
   const [emailResults, setEmailResults] = useState({})
   const contacts = lead.contacts || []
   const setF = (k, v) => setForm(p => ({ ...p, [k]: v }))
+  const providers = useProviders()
 
   const openAdd = () => { setEditId(null); setForm({ name: '', title: '', role: 'Champion', email: '', phone: '', linkedin: '', notes: '' }); setShowForm(true) }
   const openEdit = (c) => { setEditId(c.id); setForm({ name: c.name || '', title: c.title || '', role: c.role || 'Champion', email: c.email || '', phone: c.phone || '', linkedin: c.linkedin || '', notes: c.notes || '' }); setShowForm(true) }
@@ -528,9 +530,12 @@ function LeadContacts({ lead, save, showToast }) {
               {c.role && <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 20, background: '#f3f3f3', color: ROLE_COLORS[c.role] || '#6b7280', fontWeight: 600 }}>{c.role}</span>}
             </div>
             <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{c.title}</div>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               {c.email && <a href={'mailto:' + c.email} style={{ fontSize: 12, color: '#185FA5' }}>{c.email}</a>}
-              {c.phone && <span style={{ fontSize: 12, color: '#6b7280' }}>{c.phone}</span>}
+              {c.phone && <a href={'tel:' + c.phone} style={{ fontSize: 12, color: '#0F6E56' }}>📞 {c.phone}</a>}
+              {c.email && c.emailStatus && STATUS_LABEL[c.emailStatus] && <span style={{ fontSize: 11, color: STATUS_LABEL[c.emailStatus].color }}>{STATUS_LABEL[c.emailStatus].text}</span>}
+              <ContactLookup account={lead} contact={c} providers={providers} showToast={showToast}
+                onFound={(upd) => save({ contacts: (lead.contacts || []).map(x => x.id === c.id ? { ...x, ...upd } : x) })} />
               {c.linkedin && <a href={c.linkedin} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: '#185FA5' }}>LinkedIn</a>}
             </div>
             {c.notes && <div style={{ fontSize: 12, color: '#374151', marginTop: 6, lineHeight: 1.5 }}>{c.notes}</div>}

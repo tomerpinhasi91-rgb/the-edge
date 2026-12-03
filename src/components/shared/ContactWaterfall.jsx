@@ -2,7 +2,7 @@
 // LinkedIn names → Hunter emails → verification, then merges results into the contact list.
 import { useState } from 'react'
 import { uid } from '../../lib/supabase'
-import { findDecisionMakers, findMobiles } from '../../lib/ai'
+import { findDecisionMakers, findMobiles, findEmailFor } from '../../lib/ai'
 import { isDemoUser, getDemoKey, DEMO_EMAILS, delay } from '../../lib/demo'
 import { useApp } from '../../lib/context'
 import Spinner from '../ui/Spinner'
@@ -64,6 +64,21 @@ export default function ContactWaterfall({ account, save, showToast }) {
   const [result, setResult] = useState(null)
   const [mobileBusy, setMobileBusy] = useState('')
 
+  const getEmail = async (person) => {
+    setMobileBusy(person.name + ':e')
+    try {
+      const domain = String(account.website || result?.domain || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]
+      const r = await findEmailFor(domain, { name: person.name, title: person.title })
+      const found = (r.people || [])[0]
+      if (!found || !found.email) { showToast('No email found for ' + person.name, 'error'); setMobileBusy(''); return }
+      const merged = mergeContacts(account.contacts || [], [found])
+      await save({ contacts: merged.contacts })
+      setResult(prev => ({ ...prev, people: (prev.people || []).map(p => p.name === person.name ? { ...p, ...found } : p) }))
+      showToast(person.name + ': ' + found.email, 'success')
+    } catch (e) { showToast(e.message, 'error') }
+    setMobileBusy('')
+  }
+
   const getMobile = async (person) => {
     setMobileBusy(person.name)
     try {
@@ -120,7 +135,10 @@ export default function ContactWaterfall({ account, save, showToast }) {
             return (
               <div key={i} style={{ padding: '8px 0', borderTop: i ? '0.5px solid #f3f3f3' : 'none', fontSize: 13 }}>
                 <div style={{ fontWeight: 600 }}>{p.name} <span style={{ fontWeight: 400, color: '#6b7280' }}>{p.title}</span></div>
-                {p.email ? <div style={{ color: '#185FA5' }}>{p.email} {st && <span style={{ color: st.color, marginLeft: 6, fontSize: 12 }}>{st.text}</span>}</div> : <div style={{ color: '#9ca3af' }}>No email found</div>}
+                {p.email ? <div style={{ color: '#185FA5' }}>{p.email} {st && <span style={{ color: st.color, marginLeft: 6, fontSize: 12 }}>{st.text}</span>}</div>
+                  : <div style={{ color: '#9ca3af', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>No email found
+                      {result.providers?.lusha && <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} disabled={mobileBusy === p.name + ':e'} onClick={() => getEmail(p)} title="Tries Lusha for this person's work email (about 2 Lusha credits)">{mobileBusy === p.name + ':e' ? 'Looking up…' : '✉ Try Lusha'}</button>}
+                    </div>}
                 {p.phone
                   ? <div style={{ color: '#0F6E56' }}>📞 <a href={'tel:' + p.phone} style={{ color: '#0F6E56' }}>{p.phone}</a>{p.phoneType ? <span style={{ color: '#9ca3af', fontSize: 11 }}> · {p.phoneType}</span> : null}</div>
                   : result.providers?.lusha && <button className="btn btn-secondary btn-sm" style={{ fontSize: 11, marginTop: 4 }} disabled={mobileBusy === p.name} onClick={() => getMobile(p)} title="Looks up this person's mobile with Lusha (uses about 7 Lusha credits)">{mobileBusy === p.name ? 'Looking up…' : '📞 Get mobile'}</button>}
