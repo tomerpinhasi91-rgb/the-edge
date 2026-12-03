@@ -29,6 +29,8 @@ export const enablePush = async () => {
   if (perm !== 'granted') throw new Error('Notifications were blocked — allow them in your browser settings')
   const reg = await navigator.serviceWorker.register('/sw.js')
   await navigator.serviceWorker.ready
+  const old = await reg.pushManager.getSubscription()
+  if (old) await old.unsubscribe().catch(() => {}) // start clean, in case it was made with an old key
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(publicKey) })
   await authedPost('/api/push', { action: 'subscribe', subscription: sub.toJSON() })
   return true
@@ -39,4 +41,4 @@ export const disablePush = async () => {
   if (sub) { await authedPost('/api/push', { action: 'unsubscribe', subscription: sub.toJSON() }).catch(() => {}); await sub.unsubscribe() }
 }
 
-export const testPush = () => authedPost('/api/push', { action: 'test' })
+export const testPush = (delay = 0) => authedPost('/api/push', { action: 'test', delay })
