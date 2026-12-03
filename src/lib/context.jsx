@@ -20,6 +20,16 @@ async function checkIsAdmin(email) {
   }
 }
 
+// New device or browser: copy the profile synced to the account into local storage,
+// so every feature that reads the profile (AI coach, research, triggers) has it straight away.
+function hydrateProfile(u) {
+  try {
+    const synced = u?.user_metadata?.te_profile
+    const key = 'te_profile_' + u.id
+    if (synced && !localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(synced))
+  } catch (e) {}
+}
+
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null)
   const [accounts, setAccounts] = useState([])
@@ -69,6 +79,7 @@ export function AppProvider({ children }) {
       setUser(u)
       if (u) {
         identifyUser(u)
+        hydrateProfile(u)
         loadAccounts(u.id)
         checkIsAdmin(u.email).then(setIsAdmin)
       }
@@ -80,6 +91,7 @@ export function AppProvider({ children }) {
       setUser(u)
       if (u) {
         identifyUser(u)
+        hydrateProfile(u)
         ev.signIn()
         loadAccounts(u.id)
         checkIsAdmin(u.email).then(setIsAdmin)
@@ -102,7 +114,18 @@ export function AppProvider({ children }) {
       }
     })
 
-    return () => subscription.unsubscribe()
+    // Reload accounts when the app comes back to the foreground after a while, so overnight
+    // signals appear and an old copy of an account never overwrites newer data
+    let hiddenAt = 0
+    const onVisibility = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return }
+      if (hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000) {
+        sb.auth.getSession().then(({ data }) => { if (data?.session?.user) loadAccounts(data.session.user.id) })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => { subscription.unsubscribe(); document.removeEventListener('visibilitychange', onVisibility) }
   }, [loadAccounts])
 
   const leads = accounts.filter(a => a._type === 'lead')

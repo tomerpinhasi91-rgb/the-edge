@@ -1,3 +1,4 @@
+import { sb } from './supabase'
 // ── Token tracking ───────────────────────────────────────────────
 const loadTokens = () => {
   try {
@@ -389,3 +390,26 @@ export const extractSignals = (raw) => {
   }
   return objs.length ? objs : null
 }
+
+// ── Signed-in calls to our own protected endpoints ──────────────
+// Sends the Supabase session token so the server knows who is asking.
+export const authedPost = async (url, body) => {
+  const { data } = await sb.auth.getSession()
+  const token = data?.session?.access_token || ''
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify(body || {})
+  })
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`)
+  return json
+}
+
+// Contact waterfall: LinkedIn names → Hunter emails → verification
+export const findDecisionMakers = (company, domain, people = [], discover = true, limits = {}) =>
+  authedPost('/api/contacts-waterfall', { company, domain, people, discover, ...limits })
+
+// Buying-trigger scan for the rep's territory
+export const scanTriggers = (profile, exclude = []) =>
+  authedPost('/api/triggers', { profile, exclude })

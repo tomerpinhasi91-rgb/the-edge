@@ -19,6 +19,7 @@ const EMPTY_PROFILE = {
   mobile: '', officePhone: '',
   jobTitle: '', department: '', company: '', industry: '', territory: '', targetMarket: '',
   whatYouSell: '', typicalDealSize: '', averageSalesCycle: '',
+  briefingEmail: false, triggerWatch: true,
 }
 
 // ── Persona Card sub-component ───────────────────────────────────
@@ -109,7 +110,8 @@ export default function ProfileView() {
   const [connResult, setConnResult] = useState(null)
   useEffect(() => {
     if (!user) return
-    const saved = loadProfile(user.id)
+    // Local copy first; fall back to the copy synced to the account (new device / new browser)
+    const saved = loadProfile(user.id) || user.user_metadata?.te_profile
     if (saved) setProfile({ ...EMPTY_PROFILE, ...saved })
     const savedICP = loadICP(user.id)
     if (savedICP) setICP(savedICP)
@@ -120,7 +122,11 @@ export default function ProfileView() {
   const saveProfile = async () => {
     setSaving(true)
     saveProfileToStorage(user.id, profile)
-    await new Promise(r => setTimeout(r, 300))
+    // Sync to the account so it follows you across devices and the nightly sweep can use it
+    try {
+      const { error } = await sb.auth.updateUser({ data: { te_profile: profile } })
+      if (error) throw error
+    } catch (e) { showToast('Saved on this device only — sync failed: ' + e.message, 'error') }
     ev.profileSaved()
     setSaving(false)
     showToast('Profile saved', 'success')
@@ -345,6 +351,18 @@ export default function ProfileView() {
                     placeholder="e.g. Baiada, Hilton Food, My Muscle Chef — your best proof points" />
                 </div>
               </div>
+            </div>
+
+            <div className="card" style={{ marginBottom: 12 }}>
+              <div className="card-title">Overnight monitoring</div>
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>
+                <input type="checkbox" checked={!!profile.briefingEmail} onChange={e => set('briefingEmail', e.target.checked)} style={{ marginTop: 3 }} />
+                <span><b>Morning briefing email</b><br /><span style={{ color: '#6b7280', fontSize: 12 }}>Every night the edge sweeps your open deals and top leads for new signals. Tick this to get them by email at about 4am Perth time ({user?.email}).</span></span>
+              </label>
+              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13, cursor: 'pointer' }}>
+                <input type="checkbox" checked={profile.triggerWatch !== false} onChange={e => set('triggerWatch', e.target.checked)} style={{ marginTop: 3 }} />
+                <span><b>Nightly trigger scan</b><br /><span style={{ color: '#6b7280', fontSize: 12 }}>Looks for new plants, capex, grants, retail listings and hiring in your territory and target market. Results appear in Lead Room → ⚡ Triggers.</span></span>
+              </label>
             </div>
 
             <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '11px 0' }} onClick={saveProfile} disabled={saving}>

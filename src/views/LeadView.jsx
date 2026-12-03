@@ -12,6 +12,8 @@ import { ReminderCard } from '../components/shared/EmailsTab'
 import MarketIntelPanel from '../components/shared/MarketIntelPanel'
 import Modal from '../components/ui/Modal'
 import Spinner from '../components/ui/Spinner'
+import ContactWaterfall from '../components/shared/ContactWaterfall'
+import OnePager from '../components/shared/OnePager'
 
 const ROLES = ['Champion', 'Economic Buyer', 'Influencer', 'Blocker', 'User', 'Technical Buyer']
 const ROLE_COLORS = { 'Champion': '#0F6E56', 'Economic Buyer': '#185FA5', 'Blocker': '#A32D2D', 'Influencer': '#BA7517', 'User': '#6b7280', 'Technical Buyer': '#533AB7' }
@@ -98,6 +100,7 @@ export default function LeadView({ lead, setView, setActiveId }) {
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <span style={{ fontSize: 11, padding: '3px 10px', borderRadius: 20, background: '#FAEEDA', color: '#BA7517', fontWeight: 500 }}>Lead</span>
           <button className="btn btn-secondary btn-sm topbar-btn-hide" style={{ fontSize: 11 }} onClick={() => exportAccountsCSV([lead], lead.name.replace(/\s+/g, '-').toLowerCase() + '-lead.csv')}>↓ CSV</button>
+          <OnePager account={lead} />
           <button className="btn btn-secondary btn-sm" style={{ fontSize: 12 }} onClick={openEdit}>Edit</button>
           <button className="btn btn-secondary btn-sm topbar-btn-hide" style={{ fontSize: 12 }} onClick={removeLead}>Remove</button>
           <button className="btn btn-primary btn-sm" style={{ fontSize: 12 }} onClick={promote}>→ Deal</button>
@@ -508,7 +511,10 @@ function LeadContacts({ lead, save, showToast }) {
     <div className="main-content">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div style={{ fontSize: 14, fontWeight: 500 }}>Contacts ({contacts.length})</div>
-        <button className="btn btn-primary btn-sm" onClick={openAdd}>+ Add contact</button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <ContactWaterfall account={lead} save={save} showToast={showToast} />
+          <button className="btn btn-primary btn-sm" onClick={openAdd}>+ Add contact</button>
+        </div>
       </div>
 
       {contacts.map(c => (

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../lib/context'
 import { uid } from '../lib/supabase'
-import { callAI, serperSearch, serperMapsSearch, tavilySearch, hunterSearch, hunterPersonEmail, scoreLead, extractJSON, extractSignals, buildSearchQuery, buildAIContext, getResearchCache, setResearchCache } from '../lib/ai'
+import { callAI, serperSearch, serperMapsSearch, tavilySearch, hunterSearch, hunterPersonEmail, scoreLead, extractJSON, extractSignals, buildSearchQuery, buildAIContext, getResearchCache, setResearchCache, findDecisionMakers } from '../lib/ai'
 import { ev } from '../lib/analytics'
 import { isDemoUser, getDemoKey, DEMO_RESEARCH, DEMO_EMAILS, DEMO_PROSPECTS, delay } from '../lib/demo'
 import { initials, cleanDomain, loadProfile, buildRepContext } from '../lib/helpers'
@@ -9,6 +9,8 @@ import { loadICP, scoreProspectICP, linkedInSearchStrings, buildICPContext } fro
 import MarketIntelPanel from '../components/shared/MarketIntelPanel'
 import RFQReader from '../components/shared/RFQReader'
 import Spinner from '../components/ui/Spinner'
+import TriggerWatch from '../components/shared/TriggerWatch'
+import { guessRole, STATUS_LABEL } from '../components/shared/ContactWaterfall'
 
 // ── PWA Install Banner ───────────────────────────────────────────
 function PWABanner() {
@@ -78,6 +80,7 @@ export default function LeadRoomView({ setView, setActiveId }) {
   const [emailQuery, setEmailQuery] = useState('')
 
   const TABS = [
+    { key: 'triggers', label: '⚡ Triggers' },
     { key: 'prospect', label: '🎯 Prospects' },
     { key: 'research', label: '🔍 Research' },
     { key: 'email', label: '✉ Emails' },
@@ -108,6 +111,7 @@ export default function LeadRoomView({ setView, setActiveId }) {
         {tab === 'email' && <EmailFinder user={user} saveAccount={saveAccount} showToast={showToast} leads={leads} initialQuery={emailQuery} />}
         {tab === 'saved' && <SavedLeads leads={leads} deleteAccount={deleteAccount} setActiveId={setActiveId} setView={setView} showToast={showToast} saveAccount={saveAccount} user={user} />}
         {tab === 'rfq' && <RFQReader user={user} showToast={showToast} />}
+        {tab === 'triggers' && <TriggerWatch goToResearch={goToResearch} setActiveId={setActiveId} setView={setView} />}
       </div>
     </>
   )
@@ -743,27 +747,24 @@ Stakeholder rules:
         if ((!parsed.stakeholders || parsed.stakeholders.length === 0) && liStakeholders.length > 0) {
           parsed.stakeholders = liStakeholders
         }
-        // Auto-enrich stakeholders with emails via one Hunter domain search
+        // Contact waterfall: match/find each stakeholder's email and verify it (Hunter credits are capped)
         const domain = (parsed.website || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]
-        if (domain && (parsed.stakeholders || []).length > 0) {
-          try {
-            setStatus('Found: ' + parsed.name + ' — fetching emails...')
-            const hunterData = await hunterSearch(domain)
-            const hunterEmails = hunterData.emails || []
-            if (hunterEmails.length > 0) {
-              parsed.stakeholders = parsed.stakeholders.map(s => {
-                const firstName = s.name.trim().split(' ')[0].toLowerCase()
-                const lastName = s.name.trim().split(' ').slice(1).join(' ').toLowerCase()
-                const m = hunterEmails.find(e => {
-                  const ef = (e.first_name || '').toLowerCase()
-                  const el = (e.last_name || '').toLowerCase()
-                  return ef === firstName && (!el || !lastName || el === lastName)
-                }) || hunterEmails.find(e => (e.first_name || '').toLowerCase() === firstName)
-                return m && m.value ? { ...s, email: m.value, emailConfidence: m.confidence || 0 } : s
-              })
+        try {
+          setStatus('Found: ' + parsed.name + ' — finding & verifying emails...')
+          const known = (parsed.stakeholders || []).map(s => ({ name: s.name, title: s.position, linkedin: s.linkedin_url }))
+          const wf = await findDecisionMakers(parsed.name, domain, known, known.length < 2, { maxFinder: 2, maxVerify: 3 })
+          if (!parsed.website && wf.domain) parsed.website = 'https://' + wf.domain
+          parsed.emailPattern = wf.pattern || ''
+          parsed.stakeholders = (wf.people || []).filter(p => p.verification !== 'invalid').slice(0, 5).map(p => {
+            const orig = (parsed.stakeholders || []).find(s => s.name.toLowerCase() === p.name.toLowerCase()) || {}
+            return {
+              ...orig, name: p.name, position: orig.position || p.title || '',
+              role_type: orig.role_type || guessRole(p.title), why_relevant: orig.why_relevant || (p.source ? 'Found via ' + p.source : ''),
+              linkedin_url: orig.linkedin_url || p.linkedin || '',
+              email: p.email || '', emailConfidence: p.confidence || 0, emailStatus: p.verification || ''
             }
-          } catch (e) {} // email enrichment is best-effort
-        }
+          })
+        } catch (e) {} // email enrichment is best-effort
         setResearchCache(cacheKey, parsed) // #8 cache for 24h
         ev.companyResearched(parsed.name, false)
         setProfile(parsed)
@@ -800,7 +801,7 @@ Stakeholder rules:
       // Convert stakeholders to contacts format for the lead (preserve auto-matched emails)
       const stakeholderContacts = (profile.stakeholders || []).map(s => ({
         id: uid(), name: s.name, title: s.position, role: s.role_type || 'Influencer',
-        email: s.email || '', emailConfidence: s.emailConfidence || 0,
+        email: s.email || '', emailConfidence: s.emailConfidence || 0, emailStatus: s.emailStatus || '',
         phone: '', linkedin: s.linkedin_url || '', notes: s.why_relevant || ''
       }))
       const lead = {
@@ -1041,6 +1042,7 @@ function StakeholderCard({ stakeholder: s, profileDomain, profileName, user, sho
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, padding: '5px 8px', background: '#f0fdf8', borderRadius: 6, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: '#185FA5', fontWeight: 500 }}>{emailResult.email}</span>
               <span style={{ fontSize: 11, fontWeight: 600, color: confColor(emailResult.score || 0) }}>{emailResult.score}%</span>
+              {s.emailStatus && STATUS_LABEL[s.emailStatus] && <span style={{ fontSize: 10, fontWeight: 600, color: STATUS_LABEL[s.emailStatus].color }}>{STATUS_LABEL[s.emailStatus].text}</span>}
               <button className="btn btn-secondary btn-sm" style={{ fontSize: 10 }} onClick={() => navigator.clipboard.writeText(emailResult.email).then(() => showToast('Copied', 'success'))}>Copy</button>
               <a href={'mailto:' + emailResult.email} className="btn btn-secondary btn-sm" style={{ fontSize: 10 }}>✉ Email</a>
             </div>

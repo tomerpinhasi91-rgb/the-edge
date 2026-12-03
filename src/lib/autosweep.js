@@ -40,6 +40,19 @@ const isDuplicate = (title, existingTitles) => {
 export const runAutoSweep = async (user, leads, saveAccount) => {
   if (!user?.id || !leads?.length || !saveAccount) return null
 
+  // The server-side nightly sweep (api/cron-nightly.js) already ran? Use its results — no extra API calls.
+  const localToday = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in the device's time zone
+  const serverItems = leads
+    .map(l => ({ l, sigs: (l.signals || []).filter(s => s.source === 'Nightly sweep' && s._overnight === localToday) }))
+    .filter(x => x.sigs.length)
+    .map(x => ({ leadId: x.l.id, name: x.l.name, titles: x.sigs.map(s => s.title), count: x.sigs.length }))
+  if (serverItems.length) {
+    const result = { date: today(), count: serverItems.reduce((n, i) => n + i.count, 0), items: serverItems, source: 'server' }
+    saveResult(user.id, result)
+    try { localStorage.setItem(RUN_KEY(user.id), today()) } catch (e) {}
+    return result
+  }
+
   const lastRun = (() => { try { return localStorage.getItem(RUN_KEY(user.id)) } catch (e) { return null } })()
   if (lastRun === today()) return getAutoSweepResult(user.id)
   try { localStorage.setItem(RUN_KEY(user.id), today()) } catch (e) {}
