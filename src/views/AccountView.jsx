@@ -8,6 +8,7 @@ import CoachTab from '../components/account/CoachTab'
 import RFQReader from '../components/shared/RFQReader'
 import EmailsTab from '../components/shared/EmailsTab'
 import Modal from '../components/ui/Modal'
+import OnePager from '../components/shared/OnePager'
 import { STAGE_LABELS, exportAccountsCSV } from '../lib/helpers'
 
 const STAGES = ['qualify', 'proposal', 'negotiate', 'closing', 'won', 'lost']
@@ -87,6 +88,7 @@ export default function AccountView({ account, setView }) {
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <span style={{ fontSize: 11, padding: '3px 10px', borderRadius: 20, background: '#e1f5ee', color: '#0F6E56', fontWeight: 500 }}>{STAGE_LABELS[account.stage] || account.stage || 'Qualify'}</span>
           <button className="btn btn-secondary btn-sm topbar-btn-hide" style={{ fontSize: 11 }} onClick={() => exportAccountsCSV([account], account.name.replace(/\s+/g, '-').toLowerCase() + '-deal.csv')}>↓ CSV</button>
+          <OnePager account={account} />
           <button className="btn btn-secondary btn-sm" style={{ fontSize: 12 }} onClick={openEdit}>Edit</button>
           <button className="btn btn-danger btn-sm" style={{ fontSize: 12 }} onClick={handleDelete}>Delete</button>
         </div>

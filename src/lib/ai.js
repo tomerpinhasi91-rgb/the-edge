@@ -1,3 +1,4 @@
+import { sb } from './supabase'
 // ── Token tracking ───────────────────────────────────────────────
 const loadTokens = () => {
   try {
@@ -131,11 +132,17 @@ export const buildAIContext = (serperResult, tavilyResult, opts = {}) => {
   return context.trim()
 }
 
+// Current model. claude-sonnet-4-5 was retired by Anthropic on 2026-11-30.
+const DEFAULT_MODEL = 'claude-sonnet-5-5'
+// Newer models write longer replies. A low cap cuts JSON off mid-reply and breaks parsing.
+// The cap is only a ceiling (you pay for tokens actually written), so doubling it is safe.
+const tokenCap = (n) => Math.min(Math.max((n || 800) * 2, 1024), 8000)
+
 // ── #9 Core AI call (with optional model + haiku support) ─────────
 export const callAI = async (system, messages, maxTokens = 800, useWebSearch = false, model = null) => {
   const body = {
-    model: model || 'claude-sonnet-4-5',
-    max_tokens: maxTokens,
+    model: model || DEFAULT_MODEL,
+    max_tokens: tokenCap(maxTokens),
     system,
     messages
   }
@@ -168,7 +175,7 @@ export const callAIStream = async (system, messages, maxTokens = 800, onChunk, m
   const res = await fetch('/api/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ system, messages, max_tokens: maxTokens, model: model || 'claude-sonnet-4-5', stream: true })
+    body: JSON.stringify({ system, messages, max_tokens: tokenCap(maxTokens), model: model || DEFAULT_MODEL, stream: true })
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
@@ -341,6 +348,30 @@ export const extractJSON = (raw) => {
   if (start !== -1 && end > start) {
     try { return JSON.parse(clean.slice(start, end + 1)) } catch (e) {}
   }
+  return repairJSON(clean)
+}
+
+// Rescues a JSON object that was cut off mid-reply: trims back to the last complete
+// value and closes any open brackets, so a long profile still loads instead of failing.
+export const repairJSON = (raw) => {
+  const start = raw.indexOf('{')
+  if (start === -1) return null
+  const s = raw.slice(start)
+  const stack = [], cuts = []
+  let inStr = false, esc = false
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue }
+    if (c === '"') inStr = true
+    else if (c === '{' || c === '[') stack.push(c)
+    else if (c === '}' || c === ']') { stack.pop(); cuts.push([i + 1, stack.slice()]) }
+    else if (c === ',') cuts.push([i, stack.slice()])
+  }
+  for (let k = cuts.length - 1; k >= Math.max(0, cuts.length - 60); k--) {
+    const [pos, st] = cuts[k]
+    const closing = st.slice().reverse().map(b => (b === '{' ? '}' : ']')).join('')
+    try { const v = JSON.parse(s.slice(0, pos) + closing); if (v && typeof v === 'object') return v } catch (e) {}
+  }
   return null
 }
 
@@ -359,3 +390,26 @@ export const extractSignals = (raw) => {
   }
   return objs.length ? objs : null
 }
+
+// ── Signed-in calls to our own protected endpoints ──────────────
+// Sends the Supabase session token so the server knows who is asking.
+export const authedPost = async (url, body) => {
+  const { data } = await sb.auth.getSession()
+  const token = data?.session?.access_token || ''
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify(body || {})
+  })
+  const json = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`)
+  return json
+}
+
+// Contact waterfall: LinkedIn names → Hunter emails → verification
+export const findDecisionMakers = (company, domain, people = [], discover = true, limits = {}) =>
+  authedPost('/api/contacts-waterfall', { company, domain, people, discover, ...limits })
+
+// Buying-trigger scan for the rep's territory
+export const scanTriggers = (profile, exclude = []) =>
+  authedPost('/api/triggers', { profile, exclude })

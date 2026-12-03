@@ -6,6 +6,7 @@ import { serperSearch, hunterPersonEmail } from '../../lib/ai'
 import { ev } from '../../lib/analytics'
 import Modal from '../ui/Modal'
 import Spinner from '../ui/Spinner'
+import ContactWaterfall from '../shared/ContactWaterfall'
 
 const ROLES = ['Champion', 'Economic Buyer', 'Influencer', 'Blocker', 'User', 'Technical Buyer']
 
@@ -102,7 +103,10 @@ export default function ContactsTab({ account }) {
     <div className="main-content">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div style={{ fontSize: 14, fontWeight: 500 }}>Contacts ({(account.contacts || []).length})</div>
-        <button className="btn btn-primary btn-sm" onClick={openAdd}>+ Add contact</button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <ContactWaterfall account={account} save={save} showToast={showToast} />
+          <button className="btn btn-primary btn-sm" onClick={openAdd}>+ Add contact</button>
+        </div>
       </div>
 
       {(account.contacts || []).map(c => (

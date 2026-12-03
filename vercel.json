@@ -3,12 +3,42 @@
   "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/:path*",
+      "destination": "/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ],
   "functions": {
-    "api/generate.js": { "maxDuration": 60 },
-    "api/serper.js":   { "maxDuration": 30 },
-    "api/tavily.js":   { "maxDuration": 30 }
-  }
+    "api/generate.js": {
+      "maxDuration": 60
+    },
+    "api/serper.js": {
+      "maxDuration": 30
+    },
+    "api/tavily.js": {
+      "maxDuration": 30
+    },
+    "api/cron-nightly.js": {
+      "maxDuration": 60
+    },
+    "api/triggers.js": {
+      "maxDuration": 60
+    },
+    "api/contacts-waterfall.js": {
+      "maxDuration": 60
+    },
+    "api/hunter.js": {
+      "maxDuration": 30
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron-nightly",
+      "schedule": "17 20 * * *"
+    }
+  ]
 }

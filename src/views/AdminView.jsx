@@ -2,6 +2,47 @@ import { useState, useEffect } from 'react'
 import { useApp } from '../lib/context'
 import { getTokenStats } from '../lib/ai'
 import { PRIORITY_COLORS, PRIORITY_BG, STAGE_LABELS, exportAccountsCSV } from '../lib/helpers'
+import { sb } from '../lib/supabase'
+
+// Calls an admin-only endpoint with the signed-in user's session token
+const adminFetch = async (url) => {
+  const { data } = await sb.auth.getSession()
+  const token = data?.session?.access_token || ''
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } })
+}
+
+// Runs the server-side nightly sweep on demand (normally Vercel Cron runs it at ~4am Perth)
+function NightlySweepCard() {
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState(null)
+  const run = async () => {
+    setRunning(true); setResult(null)
+    try {
+      const r = await adminFetch('/api/cron-nightly')
+      setResult(await r.json())
+    } catch (e) { setResult({ error: e.message }) }
+    setRunning(false)
+  }
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-title">Nightly sweep</div>
+      <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
+        Runs automatically every night (~4am Perth): sweeps each user's open deals and top leads, scans territories for buying triggers, and emails briefings to users who opted in. Run it now to test — takes up to a minute.
+      </div>
+      <button className="btn btn-primary btn-sm" onClick={run} disabled={running}>{running ? 'Running… (up to 60s)' : '▶ Run nightly sweep now'}</button>
+      {result && (
+        <div style={{ marginTop: 12, fontSize: 13, lineHeight: 1.7 }}>
+          {result.error ? <div style={{ color: '#A32D2D' }}>❌ {typeof result.error === 'string' ? result.error : JSON.stringify(result.error)}</div> : <>
+            <div>✅ Swept {result.accountsSwept}/{result.accountsPlanned} accounts · <b>{result.newSignals}</b> new signals · {result.triggerScans} trigger scans · {result.seconds}s</div>
+            {result.ranOutOfTime > 0 && <div style={{ color: '#BA7517' }}>⚠️ {result.ranOutOfTime} tasks skipped — ran out of time. Lower NIGHTLY_PER_USER or upgrade Vercel for longer runs.</div>}
+            {(result.emails || []).map((e, i) => <div key={i}>{e.ok ? '📧' : '⚠️'} {e.to} {e.ok ? 'sent' : '— ' + (typeof e.error === 'string' ? e.error : JSON.stringify(e.error))}</div>)}
+            {(result.emails || []).length === 0 && <div style={{ color: '#9ca3af' }}>No briefing emails sent (nobody opted in, or nothing new).</div>}
+          </>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const TABS = [
   { key: 'users', label: 'Users' },
@@ -62,20 +103,15 @@ export default function AdminView() {
   useEffect(() => {
     if (!isAdmin) return
 
-    // Load accounts via service-role API (works with RLS enabled)
-    const accountsPromise = fetch('/api/admin-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).then(r => r.json()).then(res => {
+    // Load accounts via service-role API (works with RLS enabled).
+    // The session token proves to the server that an admin is asking.
+    const accountsPromise = adminFetch('/api/admin-data').then(r => r.json()).then(res => {
       if (res.error) { showToast('Failed to load accounts: ' + res.error, 'error'); return [] }
       return res.rows || []
     }).catch(() => [])
 
     // Load auth users via admin API (shows users with zero accounts too)
-    const authPromise = fetch('/api/admin-users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).then(r => r.json()).then(res => {
+    const authPromise = adminFetch('/api/admin-users').then(r => r.json()).then(res => {
       if (res.error) {
         if (res.error.includes('SUPABASE_SERVICE_KEY')) setServiceKeyMissing(true)
         return []
@@ -182,7 +218,7 @@ export default function AdminView() {
     await test('Serper (Google)', () => fetch('/api/serper', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test' }) }))
     await test('Tavily', () => fetch('/api/tavily', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test', max_results: 1 }) }))
     await test('Hunter.io', () => fetch('/api/hunter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test' }) }))
-    await test('Admin users API', () => fetch('/api/admin-users', { method: 'POST', headers: { 'Content-Type': 'application/json' } }))
+    await test('Admin users API', () => adminFetch('/api/admin-users'))
     setConnResult(results); setConnTesting(false)
   }
 
@@ -557,6 +593,8 @@ export default function AdminView() {
             </div>
             <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 10, opacity: 0.7 }}>Sonnet 4 pricing ($3 / $15 per M tokens) · resets on page reload</div>
           </div>
+
+          <NightlySweepCard />
 
           <div className="card">
             <div className="card-title">API Connection Test</div>

@@ -1,4 +1,5 @@
 const https = require('https')
+const { requireAdmin } = require('./_auth')
 
 const SUPABASE_HOST = 'gevhkkgywtdqppsqnhqq.supabase.co'
 
@@ -21,9 +22,12 @@ function httpsGet(path, headers) {
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+
+  // Only signed-in admins may read everyone's data
+  if (!(await requireAdmin(req, res))) return
 
   const serviceKey = process.env.SUPABASE_SERVICE_KEY
   if (!serviceKey) return res.status(500).json({ error: 'SUPABASE_SERVICE_KEY not set in Vercel env vars' })
