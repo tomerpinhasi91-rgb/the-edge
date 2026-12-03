@@ -1,35 +1,19 @@
-const https = require('https');
-
-function call(path, method, headers, bodyStr) {
-  return new Promise((resolve) => {
-    const h = { ...headers };
-    if (bodyStr) h['Content-Length'] = Buffer.byteLength(bodyStr);
-    const req = https.request({ hostname: 'api.anthropic.com', path, method, headers: h }, (r) => {
-      let raw = '';
-      r.on('data', c => raw += c);
-      r.on('end', () => resolve({ status: r.statusCode, body: raw.slice(0, 400) }));
-    });
-    req.on('error', e => resolve({ status: 0, body: e.message }));
-    if (bodyStr) req.write(bodyStr);
-    req.end();
-  });
-}
+// Admin-only service health check (Admin → Diagnostics). Previously this was a public debug page.
+const { requireAdmin } = require('./_auth')
+const { runHealthChecks } = require('./_health')
 
 module.exports = async function handler(req, res) {
-  const key = process.env.ANTHROPIC_API_KEY || '';
-  const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' };
-  const out = {
-    keyPresent: !!key,
-    keyLength: key.length,
-    keyStart: key.slice(0, 7),
-    keyHasWhitespace: key !== key.trim() || /\s/.test(key),
-  };
-  out.listModels = await call('/v1/models', 'GET', headers);
-  const models = ['claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-haiku-4-5'];
-  out.tests = {};
-  for (const m of models) {
-    out.tests[m] = await call('/v1/messages', 'POST', headers, JSON.stringify({ model: m, max_tokens: 5, messages: [{ role: 'user', content: 'Say OK' }] }));
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  if (req.method === 'OPTIONS') return res.status(200).end()
+  if (!(await requireAdmin(req, res))) return
+  const checks = await runHealthChecks()
+  const optional = {
+    outlook: !!(process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET),
+    abnLookup: !!process.env.ABN_GUID, apollo: !!process.env.APOLLO_API_KEY, lusha: !!process.env.LUSHA_API_KEY,
+    firecrawl: !!process.env.FIRECRAWL_API_KEY, jinaKey: !!process.env.JINA_API_KEY,
+    push: !!(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY), email: !!process.env.RESEND_API_KEY,
+    cron: !!process.env.CRON_SECRET, sentry: !!process.env.VITE_SENTRY_DSN,
   }
-  res.setHeader('Content-Type', 'application/json');
-  res.status(200).send(JSON.stringify(out, null, 2));
-};
+  return res.status(200).json({ ok: checks.every(c => c.ok), checks, optional })
+}

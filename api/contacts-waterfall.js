@@ -19,6 +19,19 @@ const hunter = async (path) => {
   return r.ok && r.data ? r.data.data : null
 }
 
+// Optional providers — only used when their key is set in Vercel
+const apollo = async (path, body) => {
+  if (!process.env.APOLLO_API_KEY) return null
+  const r = await request('api.apollo.io', path, { method: 'POST', headers: { 'x-api-key': process.env.APOLLO_API_KEY, 'Cache-Control': 'no-cache' }, body: body || {}, timeoutMs: 20000 })
+  return r.ok ? r.data : null
+}
+const lusha = async (q) => {
+  if (!process.env.LUSHA_API_KEY) return null
+  const r = await request('api.lusha.com', '/v2/person?' + new URLSearchParams(q), { headers: { api_key: process.env.LUSHA_API_KEY }, timeoutMs: 20000 })
+  return r.ok ? r.data : null
+}
+const APOLLO_MAX = 3, LUSHA_MAX = 2
+
 const cleanDomain = (d) => String(d || '').replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim().toLowerCase()
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z\s]/g, '').trim()
 const splitName = (name) => { const p = String(name || '').trim().split(/\s+/); return { first: p[0] || '', last: p.slice(1).join(' ') } }
@@ -45,11 +58,11 @@ module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireUser(req, res))) return
 
-  const { company = '', domain: givenDomain = '', people: givenPeople = [], discover = true, titles, maxFinder, maxVerify } = req.body || {}
+  const { company = '', domain: givenDomain = '', people: givenPeople = [], discover = true, titles, maxFinder, maxVerify, phones = false } = req.body || {}
   const finderCap = Math.min(MAX_FINDER, Number.isInteger(maxFinder) ? maxFinder : MAX_FINDER)
   const verifyCap = Math.min(MAX_VERIFY, Number.isInteger(maxVerify) ? maxVerify : MAX_VERIFY)
   if (!company && !givenDomain) return res.status(400).json({ error: 'company or domain required' })
-  const used = { finder: 0, verify: 0, domainSearch: 0 }
+  const used = { finder: 0, verify: 0, domainSearch: 0, apollo: 0, lusha: 0 }
 
   try {
     // 1. Domain + 3. domain search (one call does both when we only have a name)
@@ -106,6 +119,57 @@ module.exports = async function handler(req, res) {
         used.finder++
         const f = await hunter('/v2/email-finder?domain=' + encodeURIComponent(domain) + '&first_name=' + encodeURIComponent(first) + '&last_name=' + encodeURIComponent(last))
         if (f && f.email) { p.email = f.email; p.confidence = f.score || 0; p.emailSource = 'Hunter finder' }
+      }))
+    }
+
+    // 4b. Apollo (optional): find more decision-makers when we have few, and emails Hunter missed
+    if (process.env.APOLLO_API_KEY && domain) {
+      if (people.length < 3) {
+        const t = (Array.isArray(titles) && titles.length ? titles : DEFAULT_TITLES).slice(0, 6)
+        const qs = 'q_organization_domains_list[]=' + encodeURIComponent(domain) + '&per_page=10&' + t.map(x => 'person_titles[]=' + encodeURIComponent(x)).join('&')
+        const found = await apollo('/api/v1/mixed_people/api_search?' + qs)
+        const ids = ((found && found.people) || []).filter(p => p.id && p.has_email !== false).slice(0, APOLLO_MAX).map(p => ({ id: p.id }))
+        if (ids.length) {
+          used.apollo += ids.length
+          const m = await apollo('/api/v1/people/bulk_match', { details: ids, reveal_personal_emails: false })
+          for (const x of ((m && m.matches) || [])) {
+            if (!x || !x.first_name || !x.last_name) continue
+            const name = x.first_name + ' ' + x.last_name
+            if (people.some(p => norm(p.name) === norm(name))) continue
+            people.push({ name, title: x.title || '', linkedin: x.linkedin_url || '', email: x.email || '', confidence: x.email_status === 'verified' ? 95 : 70, verification: x.email_status === 'verified' ? 'valid' : undefined, emailSource: 'Apollo', source: 'Apollo' })
+          }
+        }
+      }
+      const noEmail = people.filter(p => !p.email).slice(0, APOLLO_MAX)
+      await Promise.all(noEmail.map(async (p) => {
+        const { first, last } = splitName(p.name)
+        if (!first || !last) return
+        used.apollo++
+        const m = await apollo('/api/v1/people/match', { first_name: first, last_name: last, domain, reveal_personal_emails: false })
+        const x = m && m.person
+        if (x && x.email) { p.email = x.email; p.confidence = x.email_status === 'verified' ? 95 : 70; p.emailSource = 'Apollo'; if (x.email_status === 'verified') p.verification = 'valid' }
+        if (x && !p.linkedin && x.linkedin_url) p.linkedin = x.linkedin_url
+        if (x && !p.title && x.title) p.title = x.title
+      }))
+    }
+
+    // 4c. Lusha (optional, only when phone numbers are asked for): mobiles and direct lines
+    if (phones && process.env.LUSHA_API_KEY && domain) {
+      const targets = people.filter(p => !p.phone).slice(0, LUSHA_MAX)
+      await Promise.all(targets.map(async (p) => {
+        const { first, last } = splitName(p.name)
+        if (!first || !last) return
+        used.lusha++
+        const d = await lusha({ firstName: first, lastName: last, companyDomain: domain })
+        const data = d && d.contact && d.contact.data
+        if (!data) return
+        const nums = data.phoneNumbers || []
+        const best = nums.find(n => n.phoneType === 'Mobile' && !n.doNotCall) || nums.find(n => !n.doNotCall)
+        if (best) { p.phone = best.number; p.phoneType = best.phoneType }
+        if (!p.email) {
+          const em = (data.emailAddresses || []).find(e => e.emailType === 'work') || (data.emailAddresses || [])[0]
+          if (em) { p.email = em.email || em.address; p.confidence = 80; p.emailSource = 'Lusha' }
+        }
       }))
     }
 

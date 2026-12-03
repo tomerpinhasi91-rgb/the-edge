@@ -33,6 +33,24 @@
     },
     "api/hunter.js": {
       "maxDuration": 30
+    },
+    "api/outlook.js": {
+      "maxDuration": 30
+    },
+    "api/outlook-callback.js": {
+      "maxDuration": 30
+    },
+    "api/read-site.js": {
+      "maxDuration": 30
+    },
+    "api/abn.js": {
+      "maxDuration": 20
+    },
+    "api/push.js": {
+      "maxDuration": 20
+    },
+    "api/health.js": {
+      "maxDuration": 60
     }
   },
   "crons": [

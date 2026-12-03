@@ -4,6 +4,31 @@ import { callAIStream } from '../../lib/ai'
 import { isDemoUser, delay } from '../../lib/demo'
 import { runAutoSweep, getAutoSweepResult } from '../../lib/autosweep'
 import Spinner from './Spinner'
+import { useOutlookStatus, outlookCalendar } from '../../lib/outlook'
+
+// Today's Outlook meetings, matched to accounts so you can jump straight into prep
+function TodaysMeetings({ setView, setActiveId }) {
+  const status = useOutlookStatus()
+  const [events, setEvents] = useState(null)
+  useEffect(() => {
+    if (!status.connected) return
+    outlookCalendar(1).then(r => setEvents((r.events || []).filter(e => new Date(e.end || e.start) > new Date(Date.now() - 3600000)))).catch(() => setEvents([]))
+  }, [status.connected])
+  if (!status.connected || !events || !events.length) return null
+  const time = (iso) => { try { return new Date(iso).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) } catch (e) { return '' } }
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>📅 Today's meetings</div>
+      {events.slice(0, 5).map((e, i) => (
+        <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '6px 0', borderTop: i ? '0.5px solid #eef2ef' : 'none', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#0F6E56', minWidth: 58 }}>{time(e.start)}</span>
+          <span style={{ fontSize: 13, color: '#1f2937', flex: 1, minWidth: 160 }}>{e.subject}{e.accountName && <span style={{ color: '#6b7280' }}> · {e.accountName}</span>}</span>
+          {e.accountId && <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => { setActiveId(e.accountId); setView(e.accountType === 'lead' ? 'lead' : 'account') }}>Prep →</button>}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const PROPOSAL_STAGES = ['proposal', 'negotiate', 'closing']
 const MS_PER_DAY = 86400000
@@ -152,6 +177,8 @@ export default function MorningBriefing({ accounts, user, setView, setActiveId }
           ×
         </button>
       </div>
+
+      <TodaysMeetings setView={setView} setActiveId={setActiveId} />
 
       {/* Overnight signals */}
       {sweeping && (
