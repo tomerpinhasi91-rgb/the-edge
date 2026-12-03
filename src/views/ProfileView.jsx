@@ -6,6 +6,7 @@ import { loadICP, saveICP, EMPTY_ICP, EMPTY_PERSONA, ICP_SIZES } from '../lib/ic
 import { callAI, extractJSON } from '../lib/ai'
 import { ev } from '../lib/analytics'
 import ConnectionsCard from '../components/shared/ConnectionsCard'
+import ProductKnowledgeCard from '../components/shared/ProductKnowledgeCard'
 import { exportAccountsCSV } from '../lib/helpers'
 
 const DEAL_SIZES = ['Under $10K', '$10K–$50K', '$50K–$150K', '$150K–$500K', '$500K+']
@@ -355,6 +356,7 @@ export default function ProfileView() {
             </div>
 
             <ConnectionsCard />
+            <ProductKnowledgeCard />
 
             <div className="card" style={{ marginBottom: 12 }}>
               <div className="card-title">Overnight monitoring</div>

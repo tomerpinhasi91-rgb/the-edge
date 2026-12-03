@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../lib/context'
-import { callAI } from '../../lib/ai'
 import { loadProfile, buildRepContext } from '../../lib/helpers'
 import { loadICP, buildICPContext } from '../../lib/icp'
 import { ev } from '../../lib/analytics'
 import Spinner from './Spinner'
+import { isDemoUser } from '../../lib/demo'
+import { OutlookSend } from '../shared/EmailsTab'
+import { sendChat, loadChatHistory, clearChatHistory, applyAction, repContextFor, voiceSupported, startListening, speak, stopSpeaking, PRACTICE_SCENARIOS } from '../../lib/chat'
 
 const STARTERS = [
   'How do I find new prospects?',
@@ -47,62 +49,7 @@ const STARTER_ANSWERS = {
     `Go to Profile (👤 sidebar) → ICP tab.\n\nFill in your Ideal Customer Profile:\n• Target industries (e.g. Food & Beverage, Logistics)\n• Company size range\n• Decision-maker personas (e.g. Procurement Manager, CFO)\n• Key pain points your product solves\n• Your value proposition\n• Messaging framework — how you open, what you say\n\nThis gets injected into every AI feature across the app — research, coaching, outreach emails, call scripts — making every output sharper and more relevant to your market.`,
 }
 
-const APP_GUIDE = `You are the Edge Assistant — a helpful, friendly guide for The Edge, a B2B sales intelligence platform for field sales reps.
-
-THE EDGE — FEATURE OVERVIEW:
-
-LEAD ROOM (🎯 sidebar):
-• Prospect Finder — AI-powered company search by industry/location/keyword. Returns 12 companies. Each has: 🔍 Research (signals + talking points), ✉ Emails (Hunter.io contact emails), Save as lead button.
-• Email Finder — find emails for any domain using Hunter.io. Returns person-level results with confidence scores.
-
-LEADS (saved prospect companies):
-Each lead has these tabs:
-• Overview — lead score circle, company info, key signals
-• Intel — AI intelligence sweep with quick topic buttons (news, funding, hiring, tenders, compliance). Each button runs a targeted web search and returns prioritised signals.
-• Activities — log calls, meetings, emails, notes, demos, proposals. After logging a call or meeting, an AI follow-up banner appears to generate outreach or next actions.
-  ↳ 🎙️ Voice Log — tap mic, speak your call debrief out loud, AI transcribes + pre-fills the activity form automatically
-  ↳ 📧 Email Analyse — paste any email thread, AI extracts sentiment, decisions, signals, suggests a reply. Save signals directly to the lead.
-• Contacts — add key stakeholders with role types (Champion, Economic Buyer, Influencer, Blocker, Technical Buyer, User)
-• 📄 RFQ — upload or paste an RFQ/tender document. AI extracts requirements, risks, win strategy, key questions, response structure — all tailored to this specific account.
-• Notes — free-form notes
-• AI Coach — full coaching session with presets: Full brief, Deal score, Pre-call prep, Risk analysis, Outreach email, Meeting agenda, Win strategy. Reads profile + ICP + activities + contacts.
-Leads can be converted to Deals when they become active opportunities.
-
-DEALS / ACCOUNTS (active pipeline):
-Same tabs as Leads, plus:
-• Dashboard — deal metrics (stage, value, risk, urgency signals, win strategy, stage checklist with progress). Pipeline stages: Qualify → Proposal → Negotiate → Closing → Won/Lost.
-
-MORNING BRIEFING (daily banner at top of app):
-• Appears once per day on login — takes 10 seconds to read
-• Shows deals going cold: active-stage accounts (proposal/negotiate/closing) with 5+ days no activity → red "⚠️ Cold" chip
-• Shows leads going quiet: any account with 10+ days no activity → yellow chip
-• Shows 3 AI-generated priority actions for the day based on your pipeline
-• Click any chip to jump to that account. Dismiss to hide until tomorrow.
-
-PROFILE (👤 sidebar):
-• Sales Context — your name, company, what you sell, deal size, territory, typical cycle
-• ICP tab — Ideal Customer Profile: target industries, company sizes, decision-maker personas, pain points, value proposition, messaging framework
-• All of this is automatically injected into every AI feature across the app
-
-PHOTO / BRAND ANALYSIS MODE:
-When a user uploads a photo of a product, brand, packaging, shelf, storefront, or business:
-1. Identify all visible brands and products in the image
-2. For each key brand: name the manufacturer/supplier, estimate company size, state their industry
-3. Give a sharp B2B sales angle — why would this company need what the rep sells?
-4. Suggest the right decision-maker title to target (e.g. "Head of Procurement", "National Sales Manager")
-5. Note any signals: new product lines, premium positioning, distribution scale, growth indicators
-6. End with: "Want me to save [Brand Name] as a lead?" — keep it action-oriented
-Be brief and punchy — the rep is standing in a shop or venue. No waffle.
-
-TIPS:
-• Fill in your Profile and ICP first — every AI feature improves with that context.
-• Use quick buttons in the Intel tab for instant sweeps (they auto-run on tap).
-• Log activities to build deal history — the AI coach uses your last 5 activities.
-• Voice Log right after a call — speak for 30 seconds, AI does the rest.
-• Paste RFQs into the 📄 RFQ tab of the relevant lead or deal for account-specific analysis.
-• Signal types: urgent (act now), watch (monitor), intel (useful context), grant (funding opportunity).
-
-Be concise, practical and friendly. Answer app questions precisely. For general sales advice, be immediately actionable.`
+// The app guide now lives on the server (api/_appguide.js) so the assistant can use it with your pipeline.
 
 // Compress + resize image to keep payloads small (phone photos can be 4MB+)
 async function compressImage(file, maxPx = 1024, quality = 0.75) {
@@ -144,7 +91,7 @@ function getDisplayParts(m) {
 }
 
 // ── Proactive nudge helpers ──────────────────────────────────────
-const WHATS_NEW_VERSION = 'v3_2' // bump this to re-show the "what's new" nudge
+const WHATS_NEW_VERSION = 'v3_3' // bump this to re-show the "what's new" nudge
 
 function isProfileEmpty(profile) {
   return !profile || (!profile.firstName && !profile.whatYouSell && !profile.company)
@@ -156,7 +103,7 @@ function isICPEmpty(icp) {
 function buildWhatsNewMessage(profile) {
   const name = profile?.firstName || null
   const hi = name ? `Hey ${name}! 🎉` : 'Hey! 🎉'
-  return `${hi} The Edge just got some big upgrades — here's what's new:\n\n🌅 Morning Briefing — every time you open the app, you'll see a daily summary of deals going cold + 3 AI priorities for your day.\n\n📄 RFQ Analyser — open any lead or deal → 📄 RFQ tab. Upload a tender or paste an RFQ. AI extracts requirements, risks, win strategy, key questions — all tailored to that account.\n\n🎙️ Voice Call Logger — Activities tab → tap 🎙️ Voice Log. Debrief your call out loud, AI transcribes and fills in the activity form automatically.\n\n📧 Email Analyser — Activities tab → tap 📧 Email Analyse. Paste any email thread, get sentiment, decisions, signals, and a suggested reply.\n\nAsk me "How does the RFQ analyser work?" or "How do I log a call by voice?" to learn more.`
+  return `${hi} I just got a lot smarter:\n\n• I can see your pipeline — ask "What should I focus on today?" or "What's happening with Rivalea?"\n• I can do things — "Log a call with Peter, follow up Friday" and I'll set it up for you to confirm\n• 🎙️ Talk to me — tap the mic, and turn on 🔊 to hear answers (great in the car)\n• Live news — "Any news on Baiada this week?"\n• Your products — upload brochures in Profile → Product knowledge, then ask me specs\n• 🥊 Practice — rehearse objections with a tough buyer\n\nI also remember our chats on your phone and laptop.`
 }
 
 function buildNudgeMessage(profile, icp, user, accounts) {
@@ -180,267 +127,362 @@ function buildNudgeMessage(profile, icp, user, accounts) {
   return `${hi} Your profile looks great — one more thing.\n\nYour ICP (Ideal Customer Profile) isn't set up yet. This tells the AI which industries to prioritise, what company sizes to target, which decision-makers matter, and how to position your product.\n\nGo to Profile → ICP tab to set it up. Every research result and AI output immediately gets more targeted.\n\nWant a quick walkthrough?`
 }
 
+
+// Starters that use your pipeline (sent to the assistant); "how do I" help is still answered too
+const SMART_STARTERS = [
+  'What should I focus on today?',
+  'Which deals are going cold?',
+  'Prep me for my next meeting',
+  'Any news on my top deals?',
+]
+const PREFILL_STARTERS = [
+  { label: '📝 Log a call…', text: 'Log a call with ' },
+  { label: '⏰ Set a reminder…', text: 'Remind me to ' },
+]
+
+const ACTION_ICON = { log_activity: '📝', add_reminder: '⏰', update_stage: '➡️', update_deal: '💰', add_contact: '👤', add_note: '🗒️', save_lead: '⭐', draft_email: '✉️' }
+
+function ActionCard({ action, onConfirm, onSkip, account }) {
+  const [state, setState] = useState(action._state || 'pending')
+  const [msg, setMsg] = useState(action._msg || '')
+  if (action.type === 'draft_email') {
+    return (
+      <div style={{ border: '0.5px solid #9FE1CB', borderRadius: 10, padding: '8px 10px', background: 'white', fontSize: 12 }}>
+        <div style={{ fontWeight: 600, color: '#0F6E56', marginBottom: 4 }}>✉️ {action.summary}</div>
+        {action.subject && <div style={{ fontWeight: 600, marginBottom: 4 }}>{action.subject}</div>}
+        <div style={{ whiteSpace: 'pre-wrap', color: '#374151', lineHeight: 1.5, maxHeight: 180, overflowY: 'auto' }}>{action.body}</div>
+        <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+          <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => { navigator.clipboard.writeText((action.subject ? 'Subject: ' + action.subject + '\n\n' : '') + action.body); setMsg('Copied') }}>📋 Copy</button>
+          {msg && <span style={{ color: '#0F6E56', alignSelf: 'center' }}>{msg}</span>}
+        </div>
+        <OutlookSend subject={action.subject} body={action.body} contacts={account?.contacts || []} defaultTo={action.to || ''} onSent={() => onConfirm({ ...action, type: 'log_activity', activity_type: 'email', title: 'Sent: ' + (action.subject || 'email'), notes: (action.body || '').slice(0, 500) }, true)} />
+      </div>
+    )
+  }
+  const detail = [action.accountName, action.date, action.stage, action.dealValue && '$' + action.dealValue, action.next && 'Next: ' + action.next].filter(Boolean).join(' · ')
+  const go = async () => { setState('working'); const r = await onConfirm(action); setState(r.ok ? 'done' : 'error'); setMsg(r.msg); action._state = r.ok ? 'done' : 'error'; action._msg = r.msg }
+  return (
+    <div style={{ border: '0.5px solid ' + (state === 'done' ? '#9FE1CB' : '#e5e5e5'), borderRadius: 10, padding: '8px 10px', background: state === 'done' ? '#f3faf7' : 'white', fontSize: 12 }}>
+      <div style={{ fontWeight: 600, color: '#1f2937' }}>{ACTION_ICON[action.type] || '•'} {action.summary}</div>
+      {detail && <div style={{ color: '#6b7280', marginTop: 2 }}>{detail}</div>}
+      {action.notes && action.type !== 'add_note' && <div style={{ color: '#374151', marginTop: 2, whiteSpace: 'pre-wrap' }}>{String(action.notes).slice(0, 240)}</div>}
+      {action.error ? <div style={{ color: '#A32D2D', marginTop: 4 }}>⚠️ {action.error}</div>
+        : state === 'pending' ? (
+          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+            <button className="btn btn-primary btn-sm" style={{ fontSize: 11 }} onClick={go}>✓ Confirm</button>
+            <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => { setState('skipped'); action._state = 'skipped'; onSkip && onSkip(action) }}>Skip</button>
+          </div>
+        ) : state === 'working' ? <div style={{ marginTop: 4, color: '#6b7280' }}>Saving…</div>
+          : state === 'skipped' ? <div style={{ marginTop: 4, color: '#9ca3af' }}>Skipped</div>
+            : <div style={{ marginTop: 4, color: state === 'done' ? '#0F6E56' : '#A32D2D', fontWeight: 600 }}>{state === 'done' ? '✓ ' : '⚠️ '}{msg}</div>}
+    </div>
+  )
+}
+
+// Practice replies come back as "BUYER: ... COACH: ..." — show them as two parts
+function PracticeText({ text }) {
+  const m = String(text).match(/BUYER:\s*([\s\S]*?)(?:\n\s*COACH:\s*([\s\S]*))?$/)
+  if (!m) return <span>{text}</span>
+  return (
+    <>
+      <div><b style={{ color: '#A32D2D' }}>Buyer:</b> {m[1].trim()}</div>
+      {m[2] && <div style={{ marginTop: 6, padding: '6px 8px', background: '#E1F5EE', borderRadius: 8, color: '#085041' }}><b>Coach:</b> {m[2].trim()}</div>}
+    </>
+  )
+}
+
 export default function ChatBot() {
-  const { user, accounts } = useApp()
+  const { user, accounts, saveAccount } = useApp()
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [pendingImage, setPendingImage] = useState(null)
   const [unread, setUnread] = useState(false)
+  const [historyLoaded, setHistoryLoaded] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [speakOn, setSpeakOn] = useState(() => { try { return localStorage.getItem('te_chat_speak') === '1' } catch (e) { return false } })
+  const [practice, setPractice] = useState(null) // { scenario, account } when practising
+  const [practicePicker, setPracticePicker] = useState(false)
+  const [practiceMsgs, setPracticeMsgs] = useState([])
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
   const fileInputRef = useRef(null)
+  const recRef = useRef(null)
+  const accountsRef = useRef(accounts)
+  accountsRef.current = accounts
 
   // ── Proactive nudge — fires once per session after 4s ────────────
   useEffect(() => {
     if (!user) return
     const nudgeKey = `te_nudge_${user.id}`
     const whatsNewKey = `te_whats_new_${WHATS_NEW_VERSION}_${user.id}`
-    if (sessionStorage.getItem(nudgeKey)) return // already shown this session
+    if (sessionStorage.getItem(nudgeKey)) return
     const timer = setTimeout(() => {
       const profile = loadProfile(user.id)
       const icp = loadICP(user.id)
-
-      // Priority 1: profile/ICP setup nudge for users who haven't set up yet
       const setupMsg = buildNudgeMessage(profile, icp, user, accounts)
       if (setupMsg) {
         sessionStorage.setItem(nudgeKey, '1')
-        setMessages([{ role: 'assistant', content: setupMsg, _nudge: true }])
+        setMessages(prev => prev.length ? prev : [{ role: 'assistant', content: setupMsg, _nudge: true }])
         setUnread(true)
-        ev.chatNudgeSeen(setupMsg.includes('Profile') || setupMsg.includes('profile') ? 'profile' : setupMsg.includes('ICP') ? 'icp' : 'general')
+        ev.chatNudgeSeen(setupMsg.includes('ICP') && !setupMsg.includes('Profile') ? 'icp' : 'profile')
         return
       }
-
-      // Priority 2: "What's new" nudge for returning users who haven't seen this version yet
       if (!localStorage.getItem(whatsNewKey) && accounts && accounts.length > 0) {
         localStorage.setItem(whatsNewKey, '1')
         sessionStorage.setItem(nudgeKey, '1')
-        const whatsNewMsg = buildWhatsNewMessage(profile)
-        setMessages([{ role: 'assistant', content: whatsNewMsg, _nudge: true, _whatsNew: true }])
+        setMessages(prev => prev.length ? prev : [{ role: 'assistant', content: buildWhatsNewMessage(profile), _nudge: true, _whatsNew: true }])
         setUnread(true)
         ev.chatNudgeSeen('whats_new')
       }
     }, 4000)
     return () => clearTimeout(timer)
-  }, [user]) // run once on mount/login
+  }, [user])
 
+  // Load the synced conversation the first time the panel opens
   useEffect(() => {
-    if (open && messages.length === 0) setTimeout(() => inputRef.current?.focus(), 150)
-    if (open) { setUnread(false); ev.chatOpened() } // mark read when opened
+    if (!open || historyLoaded || !user) return
+    setHistoryLoaded(true)
+    if (isDemoUser(user)) return
+    loadChatHistory().then(h => {
+      if (!h.length) return
+      setMessages(prev => {
+        const nudges = prev.filter(m => m._nudge)
+        const real = prev.filter(m => !m._nudge)
+        return real.length ? prev : [...h.map(m => ({ ...m, _history: true })), ...nudges]
+      })
+    })
   }, [open])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
+    if (open) { setUnread(false); ev.chatOpened(); setTimeout(() => inputRef.current?.focus(), 150) }
+    else { stopSpeaking(); if (recRef.current) try { recRef.current.stop() } catch (e) {} }
+  }, [open])
 
-  const buildSystemPrompt = () => {
-    let system = APP_GUIDE
-    const profile = loadProfile(user?.id)
-    const { repName, repCtx } = buildRepContext(profile)
-    if (repCtx) system += `\n\nREP CONTEXT: ${repCtx}`
-    const icp = loadICP(user?.id)
-    const icpCtx = buildICPContext(icp)
-    if (icpCtx) system += `\n\nICP: ${icpCtx}`
-    return system
-  }
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, practiceMsgs, loading])
 
   const handleImagePick = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
     e.target.value = ''
-    try {
-      const compressed = await compressImage(file)
-      setPendingImage(compressed)
-      inputRef.current?.focus()
-    } catch (err) {
-      console.error('Image compress failed', err)
-    }
+    try { setPendingImage(await compressImage(file)); inputRef.current?.focus() } catch (err) { console.error('Image compress failed', err) }
   }
 
-  const send = async (textOverride) => {
+  const toggleSpeak = () => {
+    const v = !speakOn
+    setSpeakOn(v)
+    try { localStorage.setItem('te_chat_speak', v ? '1' : '0') } catch (e) {}
+    if (!v) stopSpeaking()
+  }
+
+  // ── Send a message ───────────────────────────────────────────────
+  const send = async (textOverride, opts = {}) => {
     const text = (textOverride !== undefined ? textOverride : input).trim()
-    if (!text && !pendingImage) return
+    if (!text && !pendingImage && !opts.practiceStart) return
     if (loading) return
     setInput('')
+    stopSpeaking()
 
-    // Build user message
-    let userMessage
-    if (pendingImage) {
-      const displayText = text || 'Analyse this brand and give me sales intelligence on it.'
-      userMessage = {
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: pendingImage.mediaType, data: pendingImage.base64 } },
-          { type: 'text', text: displayText }
-        ],
-        _imageUrl: pendingImage.dataUrl, // kept for rendering, stripped before API call
-      }
-      setPendingImage(null)
-    } else {
-      userMessage = { role: 'user', content: text }
-    }
-
-    const nextMessages = [...messages, userMessage]
-    setMessages(nextMessages)
-    ev.chatMessage(!!pendingImage)
-
-    // Use pre-written answer for starter chips — no API call needed
-    const staticAnswer = !pendingImage && STARTER_ANSWERS[text]
-    if (staticAnswer) {
-      setMessages(prev => [...prev, { role: 'assistant', content: staticAnswer }])
+    if (practice || opts.practiceStart) {
+      const p = opts.practice || practice
+      const next = opts.practiceStart ? [] : [...practiceMsgs, { role: 'user', content: text }]
+      setPracticeMsgs(next)
+      setLoading(true)
+      try {
+        if (isDemoUser(user)) {
+          await new Promise(r => setTimeout(r, 800))
+          const demo = opts.practiceStart ? 'BUYER: Look, your machine is good, but the other quote came in 15% cheaper. Why would I pay more?' : 'BUYER: Hmm. Lifetime cost matters, but my CFO only sees the upfront number.\nCOACH: Good move to shift to total cost. Next, put a number on it: downtime per year, film savings, labour hours.'
+          setPracticeMsgs(prev => [...prev, { role: 'assistant', content: demo }])
+          setLoading(false)
+          return
+        }
+        const r = await sendChat(next, { mode: 'practice', practice: p, repContext: repContextFor(user?.id) })
+        setPracticeMsgs(prev => [...prev, { role: 'assistant', content: r.reply }])
+        if (speakOn) speak(r.reply.replace(/COACH:[\s\S]*$/, ''))
+      } catch (e) { setPracticeMsgs(prev => [...prev, { role: 'assistant', content: '⚠️ ' + e.message }]) }
+      setLoading(false)
       return
     }
 
+    let userMessage
+    if (pendingImage) {
+      userMessage = { role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: pendingImage.mediaType, data: pendingImage.base64 } },
+        { type: 'text', text: text || 'What company or brand is this, and how do I sell to them?' }
+      ], _imageUrl: pendingImage.dataUrl }
+      setPendingImage(null)
+    } else userMessage = { role: 'user', content: text }
+
+    const nextMessages = [...messages, userMessage]
+    setMessages(nextMessages)
+    ev.chatMessage(!!userMessage._imageUrl)
+
+    const staticAnswer = !userMessage._imageUrl && STARTER_ANSWERS[text]
+    if (staticAnswer) { setMessages(prev => [...prev, { role: 'assistant', content: staticAnswer }]); return }
+
     setLoading(true)
     try {
-      const system = buildSystemPrompt()
-      const result = await callAI(system, toApiMessages(nextMessages), 700)
-      setMessages(prev => [...prev, { role: 'assistant', content: result }])
+      if (isDemoUser(user)) {
+        await new Promise(r => setTimeout(r, 900))
+        setMessages(prev => [...prev, { role: 'assistant', content: 'In the demo account I can show you how this works — sign in with your own account and I can see your real pipeline, search the web, and log calls for you.' }])
+      } else {
+        const apiMsgs = toApiMessages(nextMessages.filter(m => !m._nudge))
+        const r = await sendChat(apiMsgs, { repContext: repContextFor(user?.id) })
+        setMessages(prev => [...prev, { role: 'assistant', content: r.reply, _actions: r.actions || [], _sources: r.sources || [], _docs: r.docsUsed || [] }])
+        if (speakOn) speak(r.reply)
+      }
     } catch (e) {
-      setMessages(prev => [...prev, { role: 'assistant', content: '⚠️ Something went wrong. Please try again.' }])
+      setMessages(prev => [...prev, { role: 'assistant', content: '⚠️ ' + (e.message || 'Something went wrong. Please try again.') }])
     }
     setLoading(false)
   }
 
-  const handleKey = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  // Remember what we just saved, so a second Confirm builds on the first even before the app reloads
+  const savedRef = useRef({})
+  const confirmAction = async (action) => {
+    try {
+      const latest = (accountsRef.current || []).map(a => savedRef.current[a.id] || a)
+      const added = Object.values(savedRef.current).filter(x => !latest.some(a => a.id === x.id))
+      const { msg, account } = await applyAction(action, { accounts: [...latest, ...added], saveAccount })
+      if (account && account.id) savedRef.current[account.id] = account
+      return { ok: true, msg }
+    } catch (e) { return { ok: false, msg: e.message } }
   }
 
-  const clear = () => { setMessages([]); setInput(''); setPendingImage(null) }
-  const removePendingImage = () => setPendingImage(null)
+  // ── Voice ────────────────────────────────────────────────────────
+  const toggleMic = () => {
+    if (listening) { try { recRef.current?.stop() } catch (e) {} ; return }
+    if (!voiceSupported()) { setInput(''); alertOnce('Voice needs Chrome (Android/desktop) or Safari (iPhone).'); return }
+    stopSpeaking()
+    setListening(true)
+    try {
+      recRef.current = startListening({
+        onText: (t) => setInput(t),
+        onEnd: (t) => { setListening(false); recRef.current = null; if (t) send(t) },
+        onError: (err) => { setListening(false); alertOnce(err === 'not-allowed' ? 'Allow microphone access to talk to the assistant.' : 'Voice error: ' + err) }
+      })
+    } catch (e) { setListening(false) }
+  }
+  const [notice, setNotice] = useState('')
+  const alertOnce = (m) => { setNotice(m); setTimeout(() => setNotice(''), 4000) }
+
+  const handleKey = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }
+
+  const clear = () => {
+    stopSpeaking()
+    if (practice) { setPractice(null); setPracticeMsgs([]); return }
+    setMessages([]); setInput(''); setPendingImage(null)
+    clearChatHistory()
+  }
+
+  const startPractice = (scenario, account) => {
+    const p = { scenario, account: account || '' }
+    setPractice(p); setPracticePicker(false); setPracticeMsgs([])
+    send('', { practiceStart: true, practice: p })
+  }
 
   const canSend = (input.trim() || pendingImage) && !loading
+  const shown = practice ? practiceMsgs : messages
+  const dealOptions = (accounts || []).filter(a => a.name).slice(0, 40)
 
   return (
     <>
       {/* ── Floating bubble ── */}
       <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1000 }}>
-        <button
-          onClick={() => setOpen(o => !o)}
-          style={{
-            width: 52, height: 52, borderRadius: '50%',
-            background: open ? '#0a5a44' : '#0F6E56',
-            border: 'none', cursor: 'pointer',
-            boxShadow: '0 4px 20px rgba(15,110,86,0.35)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 22, transition: 'all 0.2s', color: 'white',
-            animation: unread && !open ? 'chatPulse 2s ease-in-out infinite' : 'none',
-          }}
-          title="Edge Assistant"
-        >
+        <button onClick={() => setOpen(o => !o)} title="Edge Assistant"
+          style={{ width: 52, height: 52, borderRadius: '50%', background: open ? '#0a5a44' : '#0F6E56', border: 'none', cursor: 'pointer', boxShadow: '0 4px 20px rgba(15,110,86,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, transition: 'all 0.2s', color: 'white', animation: unread && !open ? 'chatPulse 2s ease-in-out infinite' : 'none' }}>
           {open ? '✕' : '💬'}
         </button>
-        {/* Unread badge */}
-        {unread && !open && (
-          <div style={{
-            position: 'absolute', top: 0, right: 0,
-            width: 16, height: 16, borderRadius: '50%',
-            background: '#ef4444', border: '2px solid white',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 9, color: 'white', fontWeight: 700,
-          }}>1</div>
-        )}
+        {unread && !open && <div style={{ position: 'absolute', top: 0, right: 0, width: 16, height: 16, borderRadius: '50%', background: '#ef4444', border: '2px solid white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, color: 'white', fontWeight: 700 }}>1</div>}
       </div>
 
       {/* ── Chat panel ── */}
       {open && (
-        <div style={{
-          position: 'fixed', bottom: 88, right: 24, zIndex: 999,
-          width: 370, height: 540,
-          background: 'white', borderRadius: 16,
-          boxShadow: '0 8px 40px rgba(0,0,0,0.16)',
-          display: 'flex', flexDirection: 'column',
-          overflow: 'hidden', border: '0.5px solid #e5e5e5',
-          animation: 'chatSlideUp 0.2s ease',
-        }}>
+        <div className="edge-chat-panel" style={{ position: 'fixed', bottom: 88, right: 24, zIndex: 999, width: 400, height: 'min(640px, calc(100vh - 110px))', background: 'white', borderRadius: 16, boxShadow: '0 8px 40px rgba(0,0,0,0.16)', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '0.5px solid #e5e5e5', animation: 'chatSlideUp 0.2s ease' }}>
 
           {/* Header */}
-          <div style={{
-            background: '#0F6E56', padding: '14px 16px',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            flexShrink: 0,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{
-                width: 32, height: 32, borderRadius: 8,
-                background: 'rgba(255,255,255,0.18)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16,
-              }}>⚡</div>
-              <div>
-                <div style={{ color: 'white', fontWeight: 700, fontSize: 14, lineHeight: 1.2 }}>Edge Assistant</div>
-                <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11 }}>Ask anything · scan brands</div>
+          <div style={{ background: practice ? '#7a2e2e' : '#0F6E56', padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0 }}>{practice ? '🥊' : '⚡'}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ color: 'white', fontWeight: 700, fontSize: 14, lineHeight: 1.2 }}>{practice ? 'Objection practice' : 'Edge Assistant'}</div>
+                <div style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{practice ? practice.scenario : 'Knows your pipeline · talk or type'}</div>
               </div>
             </div>
-            {messages.length > 0 && (
-              <button onClick={clear} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', fontSize: 11, padding: '4px 8px', borderRadius: 6, cursor: 'pointer' }}>
-                Clear
-              </button>
-            )}
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {!practice && <button onClick={() => setPracticePicker(v => !v)} title="Practise handling an objection" style={HDR_BTN}>🥊</button>}
+              <button onClick={toggleSpeak} title={speakOn ? 'Stop reading answers aloud' : 'Read answers aloud'} style={{ ...HDR_BTN, background: speakOn ? 'rgba(255,255,255,0.35)' : HDR_BTN.background }}>{speakOn ? '🔊' : '🔈'}</button>
+              {(shown.length > 0 || practice) && <button onClick={clear} style={{ ...HDR_BTN, fontSize: 11, padding: '4px 8px', width: 'auto' }}>{practice ? 'End' : 'Clear'}</button>}
+            </div>
           </div>
+
+          {/* Practice picker */}
+          {practicePicker && !practice && (
+            <div style={{ padding: 12, borderBottom: '0.5px solid #eee', background: '#fff8f8', flexShrink: 0, maxHeight: 260, overflowY: 'auto' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Pick an objection to practise</div>
+              <select id="practice-account" className="form-input" style={{ fontSize: 12, marginBottom: 8, padding: '6px 8px' }} defaultValue="">
+                <option value="">Any buyer (made-up company)</option>
+                {dealOptions.map(a => <option key={a.id} value={a.name}>{a.name}</option>)}
+              </select>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {PRACTICE_SCENARIOS.map(sc => (
+                  <button key={sc} onClick={() => startPractice(sc, document.getElementById('practice-account')?.value)} style={{ background: 'white', border: '0.5px solid #e8b4b4', borderRadius: 20, padding: '5px 10px', fontSize: 12, color: '#7a2e2e', cursor: 'pointer' }}>{sc}</button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Messages */}
           <div style={{ flex: 1, overflowY: 'auto', padding: '14px 14px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-
-            {/* Empty state — starters (only when no nudge message loaded) */}
-            {messages.length === 0 && (
+            {!practice && shown.length === 0 && (
               <div>
-                <div style={{ fontSize: 13, color: '#6b7280', textAlign: 'center', marginBottom: 14, marginTop: 4 }}>
-                  Ask me anything about The Edge, or 📸 snap a brand for instant sales intel.
+                <div style={{ fontSize: 13, color: '#6b7280', textAlign: 'center', marginBottom: 12, marginTop: 4 }}>
+                  Ask about your deals, tell me to log a call, or 🎙️ just talk. I can also check the news, your product docs, or 📷 a brand photo.
                 </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {SMART_STARTERS.map(s => <button key={s} onClick={() => send(s)} style={CHIP}>{s}</button>)}
+                  {PREFILL_STARTERS.map(s => <button key={s.label} onClick={() => { setInput(s.text); inputRef.current?.focus() }} style={CHIP}>{s.label}</button>)}
+                  <button onClick={() => setPracticePicker(true)} style={{ ...CHIP, borderColor: '#e8b4b4', color: '#7a2e2e', background: '#fff8f8' }}>🥊 Practise an objection</button>
+                </div>
+                <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>How do I…</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {STARTERS.map((s, i) => (
-                    <button key={i} onClick={() => send(s)} style={{
-                      background: '#f3faf7', border: '0.5px solid #9FE1CB',
-                      borderRadius: 20, padding: '6px 12px',
-                      fontSize: 12, color: '#0F6E56', cursor: 'pointer',
-                      fontWeight: 500, lineHeight: 1.4, textAlign: 'left',
-                    }}>
-                      {s}
-                    </button>
-                  ))}
+                  {STARTERS.slice(0, 5).map(s => <button key={s} onClick={() => send(s)} style={{ ...CHIP, background: 'white', borderColor: '#e5e5e5', color: '#6b7280' }}>{s}</button>)}
                 </div>
               </div>
             )}
 
-            {/* Nudge message highlight — subtle banner above first assistant message */}
-            {messages.length > 0 && messages[0]?._nudge && (
-              <div style={{ fontSize: 11, color: '#0F6E56', fontWeight: 600, textAlign: 'center', padding: '4px 8px', background: '#f3faf7', borderRadius: 6, marginBottom: 2 }}>
-                {messages[0]?._whatsNew ? '🚀 What\'s new in The Edge' : '💡 Personalised tip for you'}
+            {!practice && shown.length > 0 && shown[0]?._history && (
+              <div style={{ fontSize: 11, color: '#9ca3af', textAlign: 'center' }}>Earlier conversation · synced across your devices</div>
+            )}
+            {!practice && shown.length > 0 && shown[shown.length - 1]?._nudge && shown.filter(m => !m._nudge).length === 0 && (
+              <div style={{ fontSize: 11, color: '#0F6E56', fontWeight: 600, textAlign: 'center', padding: '4px 8px', background: '#f3faf7', borderRadius: 6 }}>
+                {shown[0]?._whatsNew ? "🚀 What's new" : '💡 Personalised tip for you'}
               </div>
             )}
 
-            {/* Message thread */}
-            {messages.map((m, i) => {
+            {shown.map((m, i) => {
               const { text, imageUrl } = getDisplayParts(m)
               const isUser = m.role === 'user'
               return (
                 <div key={i} style={{ display: 'flex', flexDirection: isUser ? 'row-reverse' : 'row', gap: 8, alignItems: 'flex-end' }}>
-                  {!isUser && (
-                    <div style={{ width: 26, height: 26, borderRadius: 7, background: '#0F6E56', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0, marginBottom: 2 }}>⚡</div>
-                  )}
-                  <div style={{ maxWidth: '80%', display: 'flex', flexDirection: 'column', gap: 4, alignItems: isUser ? 'flex-end' : 'flex-start' }}>
-                    {/* Image thumbnail */}
-                    {imageUrl && (
-                      <div style={{
-                        borderRadius: isUser ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
-                        overflow: 'hidden', maxWidth: 200,
-                        border: '0.5px solid #e5e5e5',
-                      }}>
-                        <img src={imageUrl} alt="uploaded" style={{ width: '100%', display: 'block', maxHeight: 180, objectFit: 'cover' }} />
+                  {!isUser && <div style={{ width: 26, height: 26, borderRadius: 7, background: practice ? '#7a2e2e' : '#0F6E56', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0, marginBottom: 2, color: 'white' }}>{practice ? '🥊' : '⚡'}</div>}
+                  <div style={{ maxWidth: '84%', display: 'flex', flexDirection: 'column', gap: 6, alignItems: isUser ? 'flex-end' : 'flex-start' }}>
+                    {imageUrl && <div style={{ borderRadius: 12, overflow: 'hidden', maxWidth: 200, border: '0.5px solid #e5e5e5' }}><img src={imageUrl} alt="uploaded" style={{ width: '100%', display: 'block', maxHeight: 180, objectFit: 'cover' }} /></div>}
+                    {text && (
+                      <div style={{ padding: '9px 12px', borderRadius: isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px', background: isUser ? (practice ? '#7a2e2e' : '#0F6E56') : '#f4f4f5', color: isUser ? 'white' : '#1f2937', fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: m._history ? 0.85 : 1 }}>
+                        {practice && !isUser ? <PracticeText text={text} /> : text}
                       </div>
                     )}
-                    {/* Text bubble */}
-                    {text && (
-                      <div style={{
-                        padding: '9px 12px',
-                        borderRadius: isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                        background: isUser ? '#0F6E56' : '#f4f4f5',
-                        color: isUser ? 'white' : '#1f2937',
-                        fontSize: 13, lineHeight: 1.55,
-                        whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                      }}>
-                        {text}
+                    {(m._actions || []).length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+                        {m._actions.map(a => <ActionCard key={a._id} action={a} onConfirm={confirmAction} account={(accounts || []).find(x => x.id === a.accountId)} />)}
+                      </div>
+                    )}
+                    {(m._docs || []).length > 0 && <div style={{ fontSize: 11, color: '#6b7280' }}>📚 From: {m._docs.join(', ')}</div>}
+                    {(m._sources || []).length > 0 && (
+                      <div style={{ fontSize: 11, color: '#6b7280', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        {m._sources.slice(0, 3).map((s, k) => <a key={k} href={s.url} target="_blank" rel="noopener noreferrer" style={{ color: '#185FA5', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280 }}>🔗 {s.title}</a>)}
                       </div>
                     )}
                   </div>
@@ -448,118 +490,56 @@ export default function ChatBot() {
               )
             })}
 
-            {/* Typing indicator */}
             {loading && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-                <div style={{ width: 26, height: 26, borderRadius: 7, background: '#0F6E56', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0 }}>⚡</div>
+                <div style={{ width: 26, height: 26, borderRadius: 7, background: practice ? '#7a2e2e' : '#0F6E56', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0, color: 'white' }}>{practice ? '🥊' : '⚡'}</div>
                 <div style={{ background: '#f4f4f5', borderRadius: '14px 14px 14px 4px', padding: '10px 14px', display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <Spinner />
-                  <span style={{ fontSize: 12, color: '#9ca3af' }}>Thinking…</span>
+                  <Spinner /><span style={{ fontSize: 12, color: '#9ca3af' }}>{practice ? 'Buyer is thinking…' : 'Checking your pipeline…'}</span>
                 </div>
               </div>
             )}
-
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Image preview bar */}
           {pendingImage && (
             <div style={{ padding: '8px 12px 0', flexShrink: 0 }}>
               <div style={{ position: 'relative', display: 'inline-block' }}>
-                <img src={pendingImage.dataUrl} alt="preview" style={{ height: 72, width: 72, objectFit: 'cover', borderRadius: 10, border: '1.5px solid #9FE1CB', display: 'block' }} />
-                <button onClick={removePendingImage} style={{
-                  position: 'absolute', top: -6, right: -6,
-                  width: 18, height: 18, borderRadius: '50%',
-                  background: '#374151', border: 'none', color: 'white',
-                  fontSize: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
-                }}>✕</button>
+                <img src={pendingImage.dataUrl} alt="preview" style={{ height: 64, width: 64, objectFit: 'cover', borderRadius: 10, border: '1.5px solid #9FE1CB', display: 'block' }} />
+                <button onClick={() => setPendingImage(null)} style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', background: '#374151', border: 'none', color: 'white', fontSize: 10, cursor: 'pointer' }}>✕</button>
               </div>
-              <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 4 }}>Image ready · add a note or just send</div>
             </div>
           )}
+          {notice && <div style={{ padding: '6px 12px', fontSize: 12, color: '#A32D2D', flexShrink: 0 }}>{notice}</div>}
 
-          {/* Input area */}
+          {/* Input */}
           <div style={{ padding: '10px 12px 12px', borderTop: '0.5px solid #f3f3f3', flexShrink: 0 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-
-              {/* Camera / upload button */}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                title="Upload or take a photo of a brand"
-                style={{
-                  width: 36, height: 36, borderRadius: 10, border: '1px solid #e5e5e5',
-                  background: pendingImage ? '#f3faf7' : 'white',
-                  color: pendingImage ? '#0F6E56' : '#9ca3af',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 17, flexShrink: 0, transition: 'all 0.15s',
-                }}
-              >
-                📷
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                style={{ display: 'none' }}
-                onChange={handleImagePick}
-              />
-
-              {/* Text input */}
-              <textarea
-                ref={inputRef}
-                value={input}
-                onChange={e => setInput(e.target.value)}
-                onKeyDown={handleKey}
-                placeholder={pendingImage ? 'Add a note, or just send…' : 'Ask anything…'}
-                disabled={loading}
-                rows={1}
-                style={{
-                  flex: 1, resize: 'none', border: '1px solid #e5e5e5',
-                  borderRadius: 10, padding: '9px 12px',
-                  fontSize: 13, fontFamily: 'inherit', lineHeight: 1.45,
-                  outline: 'none', color: '#1f2937', background: 'white',
-                  maxHeight: 100, overflowY: 'auto',
-                }}
-                onInput={e => {
-                  e.target.style.height = 'auto'
-                  e.target.style.height = Math.min(e.target.scrollHeight, 100) + 'px'
-                }}
-              />
-
-              {/* Send button */}
-              <button
-                onClick={() => send()}
-                disabled={!canSend}
-                style={{
-                  width: 36, height: 36, borderRadius: 10, border: 'none',
-                  background: canSend ? '#0F6E56' : '#e5e5e5',
-                  color: canSend ? 'white' : '#9ca3af',
-                  cursor: canSend ? 'pointer' : 'default',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 16, flexShrink: 0, transition: 'all 0.15s',
-                }}
-              >
-                ↑
-              </button>
-            </div>
-            <div style={{ fontSize: 10, color: '#d4d4d4', marginTop: 5, textAlign: 'center' }}>
-              Enter to send · Shift+Enter for new line · 📷 snap a brand for instant intel
+            <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+              {!practice && (
+                <>
+                  <button onClick={() => fileInputRef.current?.click()} title="Photo of a brand or product" style={ICON_BTN(!!pendingImage)}>📷</button>
+                  <input ref={fileInputRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={handleImagePick} />
+                </>
+              )}
+              <button onClick={toggleMic} title={listening ? 'Stop' : 'Talk'} style={{ ...ICON_BTN(listening), background: listening ? '#ef4444' : 'white', color: listening ? 'white' : '#6b7280', borderColor: listening ? '#ef4444' : '#e5e5e5', animation: listening ? 'chatPulse 1.4s ease-in-out infinite' : 'none' }}>🎙️</button>
+              <textarea ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKey} rows={1} disabled={loading}
+                placeholder={listening ? 'Listening… pause to send' : practice ? 'Your answer to the buyer…' : 'Ask, or say what to log…'}
+                style={{ flex: 1, resize: 'none', border: '1px solid #e5e5e5', borderRadius: 10, padding: '9px 12px', fontSize: 13, fontFamily: 'inherit', lineHeight: 1.45, outline: 'none', color: '#1f2937', background: 'white', maxHeight: 110, overflowY: 'auto' }}
+                onInput={e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 110) + 'px' }} />
+              <button onClick={() => send()} disabled={!canSend} style={{ width: 36, height: 36, borderRadius: 10, border: 'none', background: canSend ? (practice ? '#7a2e2e' : '#0F6E56') : '#e5e5e5', color: canSend ? 'white' : '#9ca3af', cursor: canSend ? 'pointer' : 'default', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0 }}>↑</button>
             </div>
           </div>
         </div>
       )}
 
       <style>{`
-        @keyframes chatSlideUp {
-          from { opacity: 0; transform: translateY(12px) scale(0.97); }
-          to   { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        @keyframes chatPulse {
-          0%, 100% { box-shadow: 0 4px 20px rgba(15,110,86,0.35); }
-          50%       { box-shadow: 0 4px 28px rgba(15,110,86,0.65), 0 0 0 6px rgba(15,110,86,0.15); }
-        }
+        @keyframes chatSlideUp { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @keyframes chatPulse { 0%, 100% { box-shadow: 0 4px 20px rgba(15,110,86,0.35); } 50% { box-shadow: 0 4px 28px rgba(15,110,86,0.65), 0 0 0 6px rgba(15,110,86,0.15); } }
+        @media (max-width: 520px) { .edge-chat-panel { right: 8px !important; left: 8px !important; width: auto !important; bottom: 84px !important; height: calc(100vh - 150px) !important; } }
       `}</style>
     </>
   )
 }
+
+const HDR_BTN = { background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', fontSize: 14, width: 30, height: 28, borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }
+const CHIP = { background: '#f3faf7', border: '0.5px solid #9FE1CB', borderRadius: 20, padding: '6px 12px', fontSize: 12, color: '#0F6E56', cursor: 'pointer', fontWeight: 500, lineHeight: 1.4, textAlign: 'left' }
+const ICON_BTN = (active) => ({ width: 36, height: 36, borderRadius: 10, border: '1px solid #e5e5e5', background: active ? '#f3faf7' : 'white', color: active ? '#0F6E56' : '#9ca3af', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0 })

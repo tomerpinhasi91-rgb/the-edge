@@ -37,7 +37,7 @@ const CLASS_COLORS = {
 }
 
 // ── Email output panel ────────────────────────────────────────────
-function OutlookSend({ subject, body, contacts = [], defaultTo = '', onSent }) {
+export function OutlookSend({ subject, body, contacts = [], defaultTo = '', onSent }) {
   const status = useOutlookStatus()
   const [to, setTo] = useState(defaultTo)
   const [sending, setSending] = useState(false)

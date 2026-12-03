@@ -95,3 +95,46 @@ test('email lookup for one person: Hunter first, falls back to Lusha, then verif
   assert.equal(res.b.people[0].verification, 'valid')
   assert.deepEqual(calls, ['api.hunter.io/v2/email-finder', 'api.lusha.com/v2/person', 'api.hunter.io/v2/email-verifier'])
 })
+
+test('chat: looks up the account, proposes a confirmable action, never writes itself', async () => {
+  const shared = require(api('_shared.js'))
+  const sent = []
+  let step = 0
+  shared.sbGet = async () => ({ ok: true, data: [{ id: 1, data: { id: 'acc-1', _type: 'account', name: 'Rivalea Foods', stage: 'proposal', contacts: [{ name: 'Peter Nguyen', title: 'Engineering Manager' }], activities: [{ date: '2026-11-20', type: 'call', title: 'Intro' }] } }] })
+  shared.sbPatch = async () => { throw new Error('chat must not write accounts') }
+  shared.integrationsGet = async () => []
+  shared.request = async (host, p, o) => {
+    sent.push(o.body)
+    step++
+    if (step === 1) return { ok: true, status: 200, data: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'get_account', input: { account: 'rivalea' } }] } }
+    if (step === 2) return { ok: true, status: 200, data: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't2', name: 'propose_actions', input: { actions: [
+      { type: 'log_activity', account: 'acc-1', summary: 'Log call with Peter', activity_type: 'call', title: 'Tray sealer follow-up', date: '2026-12-03', next: 'Send quote' },
+      { type: 'add_reminder', account: 'Rivalea', summary: 'Remind: send quote Fri', date: '2026-12-05', note: 'Send quote' },
+      { type: 'update_stage', account: 'Nope Pty', summary: 'x', stage: 'won' }] } }] } }
+    return { ok: true, status: 200, data: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Prepared — tap Confirm.' }], usage: { input_tokens: 10, output_tokens: 5 } } }
+  }
+  process.env.ANTHROPIC_API_KEY = 'k'
+  delete require.cache[api('_chat.js')]
+  const chat = require(api('_chat.js'))
+  const out = await chat.chatTurn({ userId: 'u1', messages: [{ role: 'user', content: 'Log a call with Peter at Rivalea, follow up Friday' }] })
+  assert.equal(out.reply, 'Prepared — tap Confirm.')
+  assert.equal(out.actions.length, 3)
+  assert.equal(out.actions[0].accountId, 'acc-1')
+  assert.equal(out.actions[1].accountName, 'Rivalea Foods')
+  assert.ok(out.actions[2].error, 'unknown account is flagged, not applied')
+  // the pipeline and today's date are in the prompt; the tool result was fed back
+  assert.match(sent[0].system, /Rivalea Foods/)
+  assert.match(sent[0].system, /TODAY: \w+day \d{4}-\d{2}-\d{2}/)
+  assert.match(JSON.stringify(sent[1].messages), /Peter Nguyen/)
+})
+
+test('product knowledge: chunks documents and finds the right spec', async () => {
+  const { chunkText } = require(api('_kb.js'))
+  const shared = require(api('_shared.js'))
+  const text = 'Tray Sealer TS-400\n\nSpeed: up to 40 packs per minute with MAP.\n\n' + 'Filler text about service. '.repeat(80) + '\n\nFlow wrapper FW-200\n\nSpeed: 120 packs per minute, film width 600mm.'
+  shared.integrationsGet = async () => [{ key: 'd1', data: { title: 'Select brochure', chunks: chunkText(text) } }]
+  delete require.cache[api('_kb.js')]
+  const kb = require(api('_kb.js'))
+  const r = await kb.searchDocs('u1', 'flow wrapper speed packs per minute')
+  assert.match(r.results[0].text, /FW-200/)
+})
