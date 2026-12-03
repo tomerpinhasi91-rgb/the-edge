@@ -414,6 +414,17 @@ export const findDecisionMakers = (company, domain, people = [], discover = true
 export const findMobiles = (domain, people) =>
   authedPost('/api/contacts-waterfall', { phonesOnly: true, domain, people })
 
+// Email for one chosen person (Hunter finder, then Lusha if set up, then verified)
+export const findEmailFor = (domain, person) =>
+  authedPost('/api/contacts-waterfall', { emailOnly: true, domain, people: [person] })
+
+// Which contact providers are switched on (cached for the session)
+let providersCache = null
+export const contactProviders = () => {
+  if (!providersCache) providersCache = authedPost('/api/contacts-waterfall', { statusOnly: true }).then(r => r.providers || {}).catch(() => { providersCache = null; return {} })
+  return providersCache
+}
+
 // Buying-trigger scan for the rep's territory
 export const scanTriggers = (profile, exclude = []) =>
   authedPost('/api/triggers', { profile, exclude })

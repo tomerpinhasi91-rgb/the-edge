@@ -6,7 +6,8 @@ import { serperSearch, hunterPersonEmail } from '../../lib/ai'
 import { ev } from '../../lib/analytics'
 import Modal from '../ui/Modal'
 import Spinner from '../ui/Spinner'
-import ContactWaterfall from '../shared/ContactWaterfall'
+import ContactWaterfall, { STATUS_LABEL } from '../shared/ContactWaterfall'
+import ContactLookup, { useProviders } from '../shared/ContactLookup'
 
 const ROLES = ['Champion', 'Economic Buyer', 'Influencer', 'Blocker', 'User', 'Technical Buyer']
 
@@ -22,6 +23,7 @@ export default function ContactsTab({ account }) {
   const [emailResults, setEmailResults] = useState({})
 
   const save = (updates) => saveAccount({ ...account, ...updates })
+  const providers = useProviders()
   const setF = (k, v) => setForm(prev => ({ ...prev, [k]: v }))
 
   const searchLinkedIn = async () => {
@@ -120,9 +122,12 @@ export default function ContactsTab({ account }) {
               <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 20, background: '#f3f3f3', color: ROLE_COLORS[c.role] || '#6b7280', fontWeight: 600 }}>{c.role}</span>
             </div>
             <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 4 }}>{c.title}</div>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               {c.email && <a href={`mailto:${c.email}`} style={{ fontSize: 12, color: '#185FA5' }}>{c.email}</a>}
-              {c.phone && <span style={{ fontSize: 12, color: '#6b7280' }}>{c.phone}</span>}
+              {c.phone && <a href={'tel:' + c.phone} style={{ fontSize: 12, color: '#0F6E56' }}>📞 {c.phone}</a>}
+              {c.email && c.emailStatus && STATUS_LABEL[c.emailStatus] && <span style={{ fontSize: 11, color: STATUS_LABEL[c.emailStatus].color }}>{STATUS_LABEL[c.emailStatus].text}</span>}
+              <ContactLookup account={account} contact={c} providers={providers} showToast={showToast}
+                onFound={(upd) => save({ contacts: (account.contacts || []).map(x => x.id === c.id ? { ...x, ...upd } : x) })} />
               {c.linkedin && <a href={c.linkedin} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: '#185FA5' }}>LinkedIn</a>}
             </div>
             {c.notes && <div style={{ fontSize: 12, color: '#374151', marginTop: 6, lineHeight: 1.5 }}>{c.notes}</div>}

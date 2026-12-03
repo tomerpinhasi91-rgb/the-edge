@@ -119,3 +119,14 @@ test('Trigger scan results are kept after leaving the tab and reloading', async 
   await page.getByRole('button', { name: /Triggers/ }).first().click()
   await expect(page.getByText('Kept Co').first()).toBeVisible({ timeout: 10000 })
 })
+
+test('Contact cards show Get email / Get mobile when the providers are set up', async ({ page }) => {
+  await signIn(page)
+  await page.route('**/api/contacts-waterfall', r => r.fulfill({ json: { providers: { hunter: true, lusha: true } } }))
+  await page.getByText('Summit Packaging').first().click()
+  await page.getByRole('button', { name: /^Contacts$/ }).first().click()
+  // Alicia already has an email, so only the mobile lookup is offered
+  await expect(page.getByRole('button', { name: /Get mobile/ })).toBeVisible({ timeout: 10000 })
+  await expect(page.getByRole('button', { name: /Get email/ })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/contact-card.png' })
+})
