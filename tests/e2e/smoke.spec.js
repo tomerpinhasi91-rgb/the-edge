@@ -45,3 +45,12 @@ test('app is installable and shows an offline screen with no connection', async 
   await expect(page.getByText("You're offline")).toBeVisible({ timeout: 10000 })
   await context.setOffline(false)
 })
+
+// 4. Android app link file (lets the Play/APK app open full-screen without a browser bar)
+test('assetlinks.json is published for the Android app', async ({ page }) => {
+  const r = await page.request.get('/.well-known/assetlinks.json')
+  expect(r.status()).toBe(200)
+  const j = await r.json()
+  expect(j[0].target.package_name).toBe('app.vercel.the_edge_b2b.twa')
+  expect(j[0].target.sha256_cert_fingerprints[0]).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
+})
