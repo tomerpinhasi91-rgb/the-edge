@@ -50,7 +50,14 @@ export default function ConnectionsCard() {
           : pushOn ? 'On for this device. You\'ll get a notification for urgent signals and hot buying triggers each morning.' : 'Get a notification on this device for urgent signals and hot buying triggers (new plants, approvals, capex).'}>
         {pushSupported() && !pushOn && <button className="btn btn-primary btn-sm" disabled={busy === 'push'} onClick={() => run('push', async () => { await enablePush(); setPushOn(true) }, 'Phone alerts on')}>{busy === 'push' ? <Spinner /> : 'Turn on'}</button>}
         {pushOn && <>
-          <button className="btn btn-secondary btn-sm" disabled={busy === 'test'} onClick={() => run('test', async () => { const r = await testPush(); if (!r.sent) throw new Error(r.skipped || 'No device received it') }, 'Test sent — check your notifications')}>Send test</button>
+          <button className="btn btn-secondary btn-sm" disabled={busy === 'test'} onClick={() => run('test', async () => {
+            showToast('Sending in 5 seconds — go to your home screen or lock your phone', 'success')
+            const r = await testPush(5)
+            if (r.sent) return
+            if (r.skipped) throw new Error(r.skipped)
+            if (!r.devices) throw new Error('This device is not registered yet — tap Turn off, then Turn on again')
+            throw new Error('Could not send: ' + (r.errors || []).join(' | '))
+          }, 'Test sent ✅ — you should see it now')}>{busy === 'test' ? 'Sending…' : 'Send test'}</button>
           <button className="btn btn-secondary btn-sm" disabled={busy === 'push'} onClick={() => run('push', async () => { await disablePush(); setPushOn(false) }, 'Phone alerts off')}>Turn off</button>
         </>}
       </Row>
