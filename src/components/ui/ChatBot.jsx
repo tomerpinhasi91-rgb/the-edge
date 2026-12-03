@@ -282,6 +282,7 @@ export default function ChatBot() {
     if (!text && !pendingImage && !opts.practiceStart) return
     if (loading) return
     setInput('')
+    if (inputRef.current) inputRef.current.style.height = 'auto'
     stopSpeaking()
 
     if (practice || opts.practiceStart) {
@@ -389,7 +390,7 @@ export default function ChatBot() {
   return (
     <>
       {/* ── Floating bubble ── */}
-      <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1000 }}>
+      <div className="edge-chat-bubble" style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 1000 }}>
         <button onClick={() => setOpen(o => !o)} title="Edge Assistant"
           style={{ width: 52, height: 52, borderRadius: '50%', background: open ? '#0a5a44' : '#0F6E56', border: 'none', cursor: 'pointer', boxShadow: '0 4px 20px rgba(15,110,86,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, transition: 'all 0.2s', color: 'white', animation: unread && !open ? 'chatPulse 2s ease-in-out infinite' : 'none' }}>
           {open ? '✕' : '💬'}
@@ -534,7 +535,10 @@ export default function ChatBot() {
       <style>{`
         @keyframes chatSlideUp { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
         @keyframes chatPulse { 0%, 100% { box-shadow: 0 4px 20px rgba(15,110,86,0.35); } 50% { box-shadow: 0 4px 28px rgba(15,110,86,0.65), 0 0 0 6px rgba(15,110,86,0.15); } }
-        @media (max-width: 520px) { .edge-chat-panel { right: 8px !important; left: 8px !important; width: auto !important; bottom: 84px !important; height: calc(100vh - 150px) !important; } }
+        @media (max-width: 768px) {
+          .edge-chat-bubble { bottom: 78px !important; right: 14px !important; }
+          .edge-chat-panel { right: 8px !important; left: 8px !important; width: auto !important; bottom: 140px !important; height: calc(100vh - 160px) !important; }
+        }
       `}</style>
     </>
   )

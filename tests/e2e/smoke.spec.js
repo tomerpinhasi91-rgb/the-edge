@@ -29,3 +29,19 @@ test('demo account: Lead Room research shows insights and contacts', async ({ pa
   await expect(page.getByRole('button', { name: /Triggers/ }).first()).toBeVisible()
   expect(errors, errors.join('\n')).toEqual([])
 })
+
+// 3. Installed-app basics: manifest, icons and the offline screen
+test('app is installable and shows an offline screen with no connection', async ({ page, context }) => {
+  const m = await (await page.request.get('/manifest.json')).json()
+  expect(m.display).toBe('standalone')
+  expect(m.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable')).toBeTruthy()
+  for (const i of m.icons) expect((await page.request.get(i.src)).status()).toBe(200)
+  await page.goto('/')
+  await page.waitForFunction(() => navigator.serviceWorker && navigator.serviceWorker.controller !== null || navigator.serviceWorker.ready.then(() => true), null, { timeout: 15000 })
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload() // now controlled by the service worker
+  await context.setOffline(true)
+  await page.reload().catch(() => {})
+  await expect(page.getByText("You're offline")).toBeVisible({ timeout: 10000 })
+  await context.setOffline(false)
+})
