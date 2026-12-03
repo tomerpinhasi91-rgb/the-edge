@@ -37,7 +37,7 @@ module.exports = async function handler(req, res) {
   const API_KEY = process.env.SERPER_API_KEY;
   if (!API_KEY) return res.status(500).json({ error: 'SERPER_API_KEY not configured' });
 
-  const { query, num, gl, hl, dateRestrict, type } = req.body || {};
+  const { query, num, gl, hl, dateRestrict, type, webOnly } = req.body || {};
   if (!query) return res.status(400).json({ error: 'query required' });
 
   const headers = { 'Content-Type': 'application/json', 'X-API-KEY': API_KEY };
@@ -62,9 +62,10 @@ module.exports = async function handler(req, res) {
   const newsBody   = { q: query, gl: 'au', hl: 'en', num: 5, tbs: 'qdr:m6' };
 
   try {
+    // webOnly: prospect finding only needs web results — skipping news halves the credits used
     const [searchRes, newsRes] = await Promise.all([
       httpsPost('https://google.serper.dev/search', headers, searchBody),
-      httpsPost('https://google.serper.dev/news',   headers, newsBody)
+      webOnly ? Promise.resolve({ ok: true, data: { news: [] } }) : httpsPost('https://google.serper.dev/news', headers, newsBody)
     ]);
 
     if (!searchRes.ok) return res.status(searchRes.status).json({ error: searchRes.data?.message || 'Serper error' });

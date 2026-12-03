@@ -11,6 +11,7 @@ import RFQReader from '../components/shared/RFQReader'
 import Spinner from '../components/ui/Spinner'
 import TriggerWatch from '../components/shared/TriggerWatch'
 import { buildWinProfile, scoreLookalike, lookalikeStyle } from '../lib/lookalike'
+import { findProspects } from '../lib/prospectSearch'
 import { guessRole, STATUS_LABEL } from '../components/shared/ContactWaterfall'
 
 // ── PWA Install Banner ───────────────────────────────────────────
@@ -225,11 +226,13 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
     return () => window.removeEventListener('te-kickstart', consume)
   }, [])
 
+  const [hiddenResults, setHiddenResults] = useState([])
+  const [showHidden, setShowHidden] = useState(false)
   const run = async (catOverride, locOverride) => {
     const cat = (typeof catOverride === 'string' ? catOverride : category).trim()
     const loc = ((typeof locOverride === 'string' && locOverride) ? locOverride : location).trim() || 'Australia'
     if (!cat) return showToast('Enter what you are looking for', 'error')
-    setLoading(true); setProspects([]); setStatus('Searching Google...')
+    setLoading(true); setProspects([]); setHiddenResults([]); setShowHidden(false); setStatus('Searching Google...')
 
     if (isDemoUser(user)) {
       await delay(1500)
@@ -242,69 +245,8 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
 
     try {
       const profile = loadProfile(user?.id)
-      // Four parallel searches: 3 web + 1 maps — maximise raw results
-      const q1 = buildSearchQuery(cat + ' companies ' + loc, profile, icp, true)
-      const q2 = buildSearchQuery(cat + ' manufacturers suppliers ' + loc, profile, icp, true)
-      const q3 = buildSearchQuery(cat + ' businesses ' + loc, profile, icp, true)
-      const qMaps = cat + ' ' + loc  // maps query — clean, no augmentation needed
-      setStatus('Searching…')
-      const [r1, r2, r3, rMaps] = await Promise.allSettled([
-        serperSearch(q1, false),
-        serperSearch(q2, false),
-        serperSearch(q3, false),
-        serperMapsSearch(qMaps)
-      ])
-      const organic1 = r1.status === 'fulfilled' ? (r1.value.organic || []) : []
-      const organic2 = r2.status === 'fulfilled' ? (r2.value.organic || []) : []
-      const organic3 = r3.status === 'fulfilled' ? (r3.value.organic || []) : []
-      const places   = rMaps.status === 'fulfilled' ? (rMaps.value.places || []) : []
-      const kg = r1.status === 'fulfilled' ? r1.value.knowledgeGraph : null
-
-      // Skip these domains — not company homepages
-      const SKIP_DOMAINS = ['linkedin.com', 'yellowpages.com.au', 'truelocal.com.au', 'yelp.com', 'facebook.com', 'wikipedia.org', 'seek.com.au', 'instagram.com', 'twitter.com', 'youtube.com', 'glassdoor.com', 'indeed.com', 'ibisworld.com', 'statista.com', 'abs.gov.au', 'business.gov.au', 'foodstandards.gov.au', 'reddit.com', 'quora.com']
-      // Skip these title patterns — clearly not a company
-      const SKIP_TITLE = ['award', 'exhibition', 'expo ', ' expo', 'conference', 'top 10', 'top 100', 'top 50', 'exhibitor', 'best food', 'industry report', 'market report', 'statistics', 'how to', 'what is', 'guide to', 'list of', 'largest food', 'biggest food', 'week 2025', 'week 2026', 'show 2025', 'show 2026']
-
-      const seen = new Set(); const found = []
-
-      // 1. Google Maps results first — highest quality, always real businesses
-      places.forEach(p => {
-        if (!p.title || seen.has(p.title.toLowerCase())) return
-        seen.add(p.title.toLowerCase())
-        const website = p.website || ''
-        if (website) {
-          try { seen.add(new URL(website).hostname.replace('www.', '')) } catch (e) {}
-        }
-        const ratingStr = p.rating ? ` · ${p.rating}★ (${p.reviewCount || 0} reviews)` : ''
-        found.push({
-          name: p.title,
-          description: [p.category, p.address].filter(Boolean).join(' · ') + ratingStr,
-          website: website || '',
-          type: p.category || '',
-          fromMaps: true
-        })
-      })
-
-      // 2. Knowledge Graph — high confidence single match
-      if (kg?.title && kg?.website && !seen.has(kg.title.toLowerCase())) {
-        seen.add(kg.title.toLowerCase())
-        found.push({ name: kg.title, description: kg.description || '', website: kg.website, type: kg.type || '' })
-      }
-
-      // 3. Web organic — filtered for quality
-      ;[...organic1, ...organic2, ...organic3].forEach(r => {
-        try {
-          const domain = r.link ? new URL(r.link).hostname.replace('www.', '') : ''
-          if (!domain || seen.has(domain) || SKIP_DOMAINS.some(s => domain.includes(s))) return
-          const titleLow = (r.title || '').toLowerCase()
-          if (SKIP_TITLE.some(w => titleLow.includes(w))) return
-          seen.add(domain)
-          const name = r.title.replace(/ [-|–] .*$/, '').replace(/ [|] .*$/, '').trim()
-          if (name.length < 2 || name.length > 70) return
-          found.push({ name, description: r.snippet || '', website: 'https://' + domain, type: '' })
-        } catch (e) {}
-      })
-
+      const { results: found, hidden } = await findProspects(cat, loc, { profile, onStatus: setStatus })
+      setHiddenResults(hidden)
       // Filter blocked companies then score + sort
       const blocked = prefs.blocked || []
       const filtered = found.filter(p => !blocked.some(b => b.toLowerCase() === p.name.toLowerCase()))
@@ -314,8 +256,8 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
       ev.prospectSearch(cat + ' ' + loc, scored.length)
       const hiddenCount = found.length - filtered.length
       setStatus(scored.length > 0
-        ? `Found ${scored.length} companies matching "${cat}" in ${loc}${hiddenCount > 0 ? ` · ${hiddenCount} hidden by your feedback` : ''}${hasICP ? ' — sorted by ICP fit' : ''}`
-        : 'No companies found — try different keywords')
+        ? `Found ${scored.length} companies matching "${cat}" in ${loc}${hiddenCount > 0 ? ` · ${hiddenCount} hidden by your feedback` : ''}${hidden.length ? ` · ${hidden.length} non-company results filtered out` : ''}${hasICP ? ' — sorted by ICP fit' : ''}`
+        : 'No companies found — try different keywords, or a wider location')
     } catch (e) { setStatus('Search failed: ' + e.message); showToast(e.message, 'error') }
     setLoading(false)
   }
@@ -352,6 +294,22 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
           {CHIPS.map((s, i) => <button key={i} className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => setCategory(s)}>{s}</button>)}
         </div>
         {status && <div style={{ fontSize: 12, marginTop: 8, color: prospects.length > 0 ? '#0F6E56' : '#9ca3af' }}>{status}</div>}
+        {hiddenResults.length > 0 && !loading && (
+          <div style={{ marginTop: 6 }}>
+            <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => setShowHidden(v => !v)}>{showHidden ? 'Hide' : 'Show'} {hiddenResults.length} filtered out</button>
+            {showHidden && (
+              <div style={{ marginTop: 6, maxHeight: 220, overflowY: 'auto', background: 'white', border: '0.5px solid #e5e5e5', borderRadius: 8, padding: '4px 10px' }}>
+                {hiddenResults.map((h, i) => (
+                  <div key={i} style={{ fontSize: 12, padding: '5px 0', borderTop: i ? '0.5px solid #f3f3f3' : 'none', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 500, color: '#374151' }}>{h.name}</span>
+                    <span style={{ color: '#9ca3af' }}>{h.reason}</span>
+                    <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '1px 7px', marginLeft: 'auto' }} onClick={() => { setProspects(prev => [...prev, { ...h, restored: true }]); setHiddenResults(prev => prev.filter((_, k) => k !== i)) }}>+ Add back</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* #3 Filter bar — only shown when there are results */}
@@ -407,6 +365,7 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
                   style={{ background: '#FEF2F2', border: '0.5px solid #FECACA', borderRadius: 6, padding: '1px 7px', fontSize: 11, cursor: 'pointer', color: '#dc2626', lineHeight: 1.4 }}>✕</button>
               </div>
               {p.type && <div style={{ fontSize: 11, color: '#0078D4', marginBottom: 2 }}>{p.type}</div>}
+              {p.what && <div style={{ fontSize: 12, color: '#0F6E56', fontWeight: 500, marginBottom: 2 }}>✓ {p.what}</div>}
               {p.description && <div style={{ fontSize: 12, color: '#6b7280', lineHeight: 1.5 }}>{p.description.slice(0, 160)}{p.description.length > 160 ? '…' : ''}</div>}
               {p.website && <a href={p.website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, color: '#185FA5' }}>{p.website.replace('https://', '')}</a>}
               {badge && p.icpFit.reasons.length > 0 && (
