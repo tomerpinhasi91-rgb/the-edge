@@ -15,6 +15,7 @@ import LeadRoomView from './views/LeadRoomView'
 import NewAccountView from './views/NewAccountView'
 import { loadProfile, exportAccountsCSV } from './lib/helpers'
 import MorningBriefing from './components/ui/MorningBriefing'
+import { initMonitoring } from './lib/monitoring'
 
 const persistView = (v) => { try { localStorage.setItem('te_view', v) } catch (e) {} }
 const getPersistedView = () => { try { return localStorage.getItem('te_view') || 'leadroom' } catch (e) { return 'leadroom' } }
@@ -106,7 +107,21 @@ function MobileAccountSwitcher({ accounts, activeId, setActiveId, view }) {
 }
 
 export default function App() {
-  const { user, loading, accounts, dealAccounts } = useApp()
+  const { user, loading, accounts, dealAccounts, showToast } = useApp()
+
+  // Error monitoring (Sentry) once we know who is signed in
+  useEffect(() => { if (user) initMonitoring(user) }, [user])
+
+  // Back from the Microsoft sign-in page
+  useEffect(() => {
+    if (!user) return
+    const q = new URLSearchParams(window.location.search)
+    const st = q.get('outlook')
+    if (!st) return
+    if (st === 'connected') showToast('Outlook connected ✅', 'success')
+    else showToast('Outlook: ' + (q.get('msg') || 'could not connect'), 'error')
+    window.history.replaceState({}, '', window.location.pathname)
+  }, [user])
   const [view, setViewRaw] = useState(getPersistedView)
   const [activeId, setActiveIdRaw] = useState(getPersistedActive)
 

@@ -3,6 +3,7 @@ import { callAI } from '../../lib/ai'
 import { uid } from '../../lib/supabase'
 import { loadProfile, buildRepContext } from '../../lib/helpers'
 import Spinner from '../ui/Spinner'
+import { useOutlookStatus, sendViaOutlook } from '../../lib/outlook'
 
 // ── Sign-off string ───────────────────────────────────────────────
 function buildSignOff(profile) {
@@ -36,7 +37,34 @@ const CLASS_COLORS = {
 }
 
 // ── Email output panel ────────────────────────────────────────────
-function EmailOutput({ subject, body, onClear }) {
+function OutlookSend({ subject, body, contacts = [], defaultTo = '', onSent }) {
+  const status = useOutlookStatus()
+  const [to, setTo] = useState(defaultTo)
+  const [sending, setSending] = useState(false)
+  const [msg, setMsg] = useState('')
+  if (!status.connected) return null
+  const send = async () => {
+    setSending(true); setMsg('')
+    try {
+      await sendViaOutlook(to, subject, body)
+      setMsg('✓ Sent from ' + (status.email || 'Outlook'))
+      onSent && onSent(to)
+    } catch (e) { setMsg('✗ ' + e.message) }
+    setSending(false)
+  }
+  const withEmail = contacts.filter(c => c.email)
+  return (
+    <div style={{ marginTop: 12, paddingTop: 10, borderTop: '0.5px solid #e5e5e5', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 11, color: '#6b7280', fontWeight: 600 }}>To</span>
+      <input className="form-input" list="edge-contact-emails" style={{ flex: 1, minWidth: 180, fontSize: 12, padding: '6px 8px' }} value={to} onChange={e => setTo(e.target.value)} placeholder="name@company.com.au" />
+      <datalist id="edge-contact-emails">{withEmail.map(c => <option key={c.email} value={c.email}>{c.name}</option>)}</datalist>
+      <button className="btn btn-primary btn-sm" style={{ fontSize: 11 }} onClick={send} disabled={sending || !to}>{sending ? 'Sending…' : '📤 Send via Outlook'}</button>
+      {msg && <span style={{ fontSize: 11, color: msg.startsWith('✓') ? '#0F6E56' : '#A32D2D', width: '100%' }}>{msg}</span>}
+    </div>
+  )
+}
+
+function EmailOutput({ subject, body, onClear, contacts, defaultTo, onSent }) {
   const [subCopied, setSubCopied] = useState(false)
   const [bodyCopied, setBodyCopied] = useState(false)
 
@@ -76,6 +104,7 @@ function EmailOutput({ subject, body, onClear }) {
         </div>
         <div className="ai-output" style={{ fontSize: 13, lineHeight: 1.75, whiteSpace: 'pre-wrap' }}>{body}</div>
       </div>
+      <OutlookSend subject={subject} body={body} contacts={contacts} defaultTo={defaultTo} onSent={onSent} />
     </div>
   )
 }
@@ -503,7 +532,10 @@ ${repCtx ? '\nRep context: ' + repCtx : ''}`
         </button>
       </div>
 
-      {email && <EmailOutput subject={email.subject} body={email.body} onClear={() => setEmail(null)} />}
+      {email && <EmailOutput subject={email.subject} body={email.body} onClear={() => setEmail(null)}
+        contacts={account.contacts || []}
+        defaultTo={((account.contacts || []).find(c => c.name === account.contact && c.email) || (account.contacts || []).find(c => c.email) || {}).email || ''}
+        onSent={(to) => save({ activities: [...(account.activities || []), { id: uid(), type: 'email', title: 'Sent: ' + (email.subject || 'email') + ' → ' + to, date: new Date().toISOString().split('T')[0], notes: (email.body || '').slice(0, 500), source: 'Outlook' }] })} />}
 
       {/* ── Reminders ── */}
       <ReminderCard account={account} save={save} showToast={showToast} />

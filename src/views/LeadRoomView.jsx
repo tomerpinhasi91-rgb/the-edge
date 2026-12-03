@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useApp } from '../lib/context'
 import { uid } from '../lib/supabase'
-import { callAI, serperSearch, serperMapsSearch, tavilySearch, hunterSearch, hunterPersonEmail, scoreLead, extractJSON, extractSignals, buildSearchQuery, buildAIContext, getResearchCache, setResearchCache, findDecisionMakers } from '../lib/ai'
+import { callAI, serperSearch, serperMapsSearch, tavilySearch, hunterSearch, hunterPersonEmail, scoreLead, extractJSON, extractSignals, buildSearchQuery, buildAIContext, getResearchCache, setResearchCache, findDecisionMakers, authedPost } from '../lib/ai'
 import { ev } from '../lib/analytics'
 import { isDemoUser, getDemoKey, DEMO_RESEARCH, DEMO_EMAILS, DEMO_PROSPECTS, delay } from '../lib/demo'
 import { initials, cleanDomain, loadProfile, buildRepContext } from '../lib/helpers'
@@ -10,6 +10,7 @@ import MarketIntelPanel from '../components/shared/MarketIntelPanel'
 import RFQReader from '../components/shared/RFQReader'
 import Spinner from '../components/ui/Spinner'
 import TriggerWatch from '../components/shared/TriggerWatch'
+import { buildWinProfile, scoreLookalike, lookalikeStyle } from '../lib/lookalike'
 import { guessRole, STATUS_LABEL } from '../components/shared/ContactWaterfall'
 
 // ── PWA Install Banner ───────────────────────────────────────────
@@ -141,6 +142,8 @@ const savePrefs = (uid, p) => { try { localStorage.setItem(PREFS_KEY(uid), JSON.
 
 // ── Prospect Finder ──────────────────────────────────────────────
 function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, initialProspect }) {
+  const { accounts: allAccounts } = useApp()
+  const winProfile = buildWinProfile(allAccounts || [])
   const [category, setCategory] = useState(initialProspect?.query || '')
   const [location, setLocation] = useState(initialProspect?.location || 'Australia')
   const [loading, setLoading] = useState(false)
@@ -396,6 +399,8 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
                     {badge.label}
                   </span>
                 )}
+                {(() => { const la = scoreLookalike(p, winProfile); if (!la || la.score < 25) return null; const st = lookalikeStyle(la.score); return (
+                  <span title={'Similar to your ' + winProfile.basis + (la.matched.length ? ': ' + la.matched.join(', ') : '')} style={{ fontSize: 10, fontWeight: 600, padding: '1px 7px', borderRadius: 20, background: st.bg, color: st.color }}>🎯 {la.score}% like wins</span>) })()}
                 <button title="More like this" onClick={() => handleLike(p)}
                   style={{ background: '#F0FDF4', border: '0.5px solid #86EFAC', borderRadius: 6, padding: '1px 7px', fontSize: 11, cursor: 'pointer', color: '#16a34a', lineHeight: 1.4 }}>👍</button>
                 <button title="Not relevant — hide" onClick={() => handleBlock(p)}
@@ -430,6 +435,23 @@ function ProspectFinder({ user, showToast, goToResearch, goToEmail, setView, ini
 }
 
 // ── localStorage helpers ─────────────────────────────────────────
+// Pick the company's own website from Google results (knowledge panel first, then a matching domain)
+const DIRECTORY_SITES = ['linkedin.', 'facebook.', 'instagram.', 'yellowpages', 'truelocal', 'seek.com', 'indeed.', 'wikipedia', 'youtube.', 'abr.business', 'dnb.com', 'zoominfo', 'crunchbase', 'glassdoor', 'yelp.', 'startlocal', 'hotfrog', 'news.', 'abc.net', 'gov.au']
+function guessCompanySite(name, serperData) {
+  if (!serperData) return ''
+  const kg = serperData.knowledgeGraph
+  if (kg && kg.website) return kg.website
+  const key = String(name || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter(w => w.length > 2 && !['the', 'and', 'pty', 'ltd'].includes(w))[0] || ''
+  for (const r of (serperData.organic || []).slice(0, 6)) {
+    try {
+      const host = new URL(r.link).hostname.replace(/^www\./, '')
+      if (DIRECTORY_SITES.some(d => host.includes(d))) continue
+      if (key && host.replace(/[^a-z0-9]/g, '').includes(key)) return 'https://' + host
+    } catch (e) {}
+  }
+  return ''
+}
+
 const LS_RESEARCH = 'te_last_research'
 const LS_PROSPECTS = 'te_last_prospects'
 const LS_RESEARCH_HISTORY = 'te_research_history'
@@ -610,6 +632,8 @@ ${hookType === 'REFERRAL' && referralName ? 'Referred by: ' + referralName : ''}
 
 // ── Company Research ─────────────────────────────────────────────
 function CompanyResearch({ user, saveAccount, showToast, setActiveId, setView, goToEmail, goToProspect, initialQuery }) {
+  const { accounts: allAccounts } = useApp()
+  const winProfile = buildWinProfile(allAccounts || [])
   const [query, setQuery] = useState(initialQuery || '')
   const [location, setLocation] = useState('')
   const [loading, setLoading] = useState(false)
@@ -688,11 +712,20 @@ function CompanyResearch({ user, saveAccount, showToast, setActiveId, setView, g
       ])
 
       // Build rich deduplicated context — include URLs so AI can cite real sources in signals
-      const context = buildAIContext(
+      let context = buildAIContext(
         serper.status === 'fulfilled' ? serper.value : null,
         tavily.status === 'fulfilled' ? tavily.value : null,
         { maxSnippet: 300, maxNews: 5, maxOrganic: 5, maxTavily: 4, includeUrls: true }
       )
+
+      // Read the company's own website (products, sites, capacity) and look up its ABN, in parallel
+      const siteUrl = guessCompanySite(name, serper.status === 'fulfilled' ? serper.value : null)
+      const abnPromise = authedPost('/api/abn', { name, state: place || userProfile?.territory || '' }).catch(() => null)
+      if (siteUrl) {
+        setStatus('Reading ' + siteUrl.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] + '...')
+        const site = await Promise.race([authedPost('/api/read-site', { url: siteUrl, maxChars: 3500 }).catch(() => null), new Promise(r => setTimeout(() => r(null), 16000))])
+        if (site && site.text) context += `\n\nCOMPANY WEBSITE (${siteUrl}) — what the company says about itself:\n${site.text}`
+      }
 
       // Parse LinkedIn results independently for stakeholder fallback
       let liStakeholders = []
@@ -747,6 +780,13 @@ Stakeholder rules:
         if ((!parsed.stakeholders || parsed.stakeholders.length === 0) && liStakeholders.length > 0) {
           parsed.stakeholders = liStakeholders
         }
+        // Official business record (ABN Lookup) — legal name, status, state
+        const abn = await abnPromise
+        if (abn && abn.result) {
+          parsed.abn = abn.result.abn; parsed.abnStatus = abn.result.status; parsed.legalName = abn.result.entityName
+          parsed.abnState = abn.result.state; parsed.abnPostcode = abn.result.postcode; parsed.entityType = abn.result.entityType
+          if (!parsed.website && siteUrl) parsed.website = siteUrl
+        }
         // Contact waterfall: match/find each stakeholder's email and verify it (Hunter credits are capped)
         const domain = (parsed.website || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]
         try {
@@ -794,6 +834,9 @@ Stakeholder rules:
 
   const saveLead = async () => {
     if (!profile || !saveAccount) return
+    // Stop duplicates: same ABN or same name already in the pipeline
+    const dup = (allAccounts || []).find(a => (profile.abn && a.abn && a.abn.replace(/\s/g, '') === profile.abn.replace(/\s/g, '')) || (a.name || '').toLowerCase() === (profile.name || '').toLowerCase())
+    if (dup && !window.confirm(`${dup.name} is already in your pipeline as a ${dup._type === 'lead' ? 'lead' : 'deal'}${profile.abn && dup.abn ? ' (same ABN)' : ''}. Save another copy anyway?`)) return
     setSaving(true)
     try {
       const leadId = uid()
@@ -869,6 +912,18 @@ Stakeholder rules:
                 <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>{profile.name}</div>
                 <div style={{ fontSize: 13, color: '#6b7280' }}>{[profile.industry, profile.location, profile.size].filter(Boolean).join(' · ')}</div>
                 {profile.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: '#185FA5', display: 'block', marginTop: 4 }}>{profile.website}</a>}
+                {profile.abn && (
+                  <div style={{ fontSize: 11, color: '#6b7280', marginTop: 4 }}>
+                    ABN {profile.abn} · <span style={{ color: /active/i.test(profile.abnStatus || '') ? '#0F6E56' : '#A32D2D', fontWeight: 600 }}>{profile.abnStatus || 'unknown'}</span>
+                    {profile.legalName && profile.legalName.toLowerCase() !== (profile.name || '').toLowerCase() && <> · {profile.legalName}</>}
+                    {profile.abnState && <> · {profile.abnState} {profile.abnPostcode}</>}
+                  </div>
+                )}
+                {(() => { const la = scoreLookalike(profile, winProfile); if (!la) return null; const st = lookalikeStyle(la.score); return (
+                  <div title={'Compared with your ' + winProfile.basis + ': ' + winProfile.names.join(', ') + (la.matched.length ? '. Shared: ' + la.matched.join(', ') : '')}
+                    style={{ display: 'inline-block', marginTop: 6, fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 20, background: st.bg, color: st.color }}>
+                    🎯 {la.score}% like your wins{la.matched.length ? ' · ' + la.matched.slice(0, 3).join(', ') : ''}
+                  </div>) })()}
               </div>
               <div style={{ display: 'flex', gap: 6, flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 }}>
                 {saveAccount && (

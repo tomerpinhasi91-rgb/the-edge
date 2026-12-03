@@ -14,7 +14,7 @@ function request(hostname, path, { method = 'GET', headers = {}, body = null, ti
       res.on('data', c => raw += c)
       res.on('end', () => {
         let data = null
-        try { data = raw ? JSON.parse(raw) : null } catch (e) { data = { raw: raw.slice(0, 300) } }
+        try { data = raw ? JSON.parse(raw) : null } catch (e) { data = { raw: raw.slice(0, 200000) } }
         resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data })
       })
     })
@@ -103,6 +103,38 @@ async function sbUpdateUserMeta(userId, userMetadata) {
   return request(SUPABASE_HOST, '/auth/v1/admin/users/' + userId, { method: 'PUT', headers: sbHeaders(), body: { user_metadata: userMetadata } })
 }
 
+// ── Private integrations table (see supabase-integrations.sql) ──
+const enc = encodeURIComponent
+async function integrationsGet(userId, provider) {
+  const r = await sbGet('/rest/v1/integrations?select=*&provider=eq.' + enc(provider) + (userId ? '&user_id=eq.' + enc(userId) : ''))
+  return r.ok && Array.isArray(r.data) ? r.data : []
+}
+async function integrationsPut(userId, provider, key, data) {
+  return request(SUPABASE_HOST, '/rest/v1/integrations?on_conflict=user_id,provider,key', {
+    method: 'POST', headers: { ...sbHeaders(), Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: { user_id: userId, provider, key: key || '', data, updated_at: new Date().toISOString() }
+  })
+}
+async function integrationsDelete(userId, provider, key) {
+  return request(SUPABASE_HOST, '/rest/v1/integrations?user_id=eq.' + enc(userId) + '&provider=eq.' + enc(provider) + (key != null ? '&key=eq.' + enc(key) : ''), { method: 'DELETE', headers: sbHeaders() })
+}
+
+// Signed, expiring tokens (used for the Outlook sign-in round trip)
+const crypto = require('crypto')
+const signSecret = () => process.env.OAUTH_STATE_SECRET || process.env.CRON_SECRET || process.env.SUPABASE_SERVICE_KEY || 'dev'
+function signState(payload) {
+  const body = Buffer.from(JSON.stringify({ ...payload, exp: Date.now() + 15 * 60 * 1000 })).toString('base64url')
+  const sig = crypto.createHmac('sha256', signSecret()).update(body).digest('base64url')
+  return body + '.' + sig
+}
+function verifyState(token) {
+  const [body, sig] = String(token || '').split('.')
+  if (!body || !sig) return null
+  const expected = crypto.createHmac('sha256', signSecret()).update(body).digest('base64url')
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null
+  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString()); return p.exp > Date.now() ? p : null } catch (e) { return null }
+}
+
 // ── Email (Resend) ──────────────────────────────────────────────
 async function sendEmail(to, subject, html) {
   const key = process.env.RESEND_API_KEY
@@ -131,4 +163,4 @@ const todayAU = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Austra
 
 const uid = () => require('crypto').randomUUID()
 
-module.exports = { request, serper, claude, parseJSON, sbGet, sbPatch, sbAdminUsers, sbUpdateUserMeta, sendEmail, pool, todayAU, uid }
+module.exports = { request, serper, claude, parseJSON, sbGet, sbPatch, sbAdminUsers, sbUpdateUserMeta, sendEmail, pool, todayAU, uid, integrationsGet, integrationsPut, integrationsDelete, signState, verifyState, SUPABASE_HOST }

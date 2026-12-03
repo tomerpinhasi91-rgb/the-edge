@@ -5,6 +5,7 @@
 const { serper, claude, parseJSON } = require('./_shared')
 
 const TRIGGER_TYPES = {
+  approval:    { label: 'Development approval (new site)', weight: 4 },
   expansion:   { label: 'New plant / expansion', weight: 3 },
   investment:  { label: 'Capex / automation investment', weight: 3 },
   grant:       { label: 'Grant / funding', weight: 2 },
@@ -31,12 +32,18 @@ function buildQueries(profile) {
     q.push({ type: 'investment', kind: 'news',   tbs: 'qdr:m', q: `${sector} investment upgrade automation production line ${r}` })
   }
   const allRegs = regs.join(' OR ')
+  // Development approvals: a new food plant shows up in planning decisions 6-12 months before equipment is ordered
+  const PLANNING_SITES = { 'Western Australia': 'site:planning.wa.gov.au OR site:wa.gov.au', 'South Australia': 'site:plan.sa.gov.au OR site:sa.gov.au' }
+  for (const r of regs.slice(0, 2)) {
+    q.push({ type: 'approval', kind: 'search', tbs: 'qdr:m', q: `"development application" OR "development approval" OR "panel" food processing OR factory OR manufacturing facility ${r}` })
+    if (PLANNING_SITES[r]) q.push({ type: 'approval', kind: 'search', tbs: 'qdr:m', q: `(${PLANNING_SITES[r]}) food OR processing OR manufacturing facility application` })
+  }
   q.push({ type: 'grant',       kind: 'news',   tbs: 'qdr:m', q: `manufacturing grant awarded ${sector} ${allRegs}` })
   q.push({ type: 'retail',      kind: 'news',   tbs: 'qdr:m', q: `${sector} new product launch Coles OR Woolworths OR ALDI ${allRegs}` })
   q.push({ type: 'acquisition', kind: 'news',   tbs: 'qdr:m', q: `${sector} acquires OR acquisition OR "new owner" ${allRegs}` })
   q.push({ type: 'hiring',      kind: 'search', tbs: 'qdr:w', q: `${sector} hiring "production manager" OR "packing" OR "maintenance" ${allRegs}` })
   q.push({ type: 'regulation',  kind: 'news',   tbs: 'qdr:m', q: `FSANZ OR "packaging regulation" OR "labelling" food manufacturers Australia 2026` })
-  return q.slice(0, 10)
+  return q.slice(0, 14)
 }
 
 // profile: { targetMarket, territory, whatYouSell, company }
@@ -59,6 +66,7 @@ Return ONLY a JSON array, no markdown:
 [{"company":"exact company name from the data","trigger":"${Object.keys(TRIGGER_TYPES).join('|')}","title":"one line","body":"2 sentences with the specific facts (numbers, dates, places)","why_it_matters":"1 sentence linking the event to what the rep sells","action":"one concrete next step this week","source_url":"the url:... from the matching result","date":"date or month of the event"}]
 Rules:
 - Only real, named companies that appear in the data (regulation items may use company "Industry-wide").
+- "approval" = a planning/development application or approval for a new or expanded processing site — name the applicant company, the site and the stage (lodged/approved).
 - Skip results outside the territory, outside the target market, or with no buying relevance.
 - Skip these companies already in the pipeline: ${exclude.slice(0, 40).join(', ') || 'none'}.
 - Never invent facts or URLs. Max 8 items, strongest first. If nothing qualifies, return [].`

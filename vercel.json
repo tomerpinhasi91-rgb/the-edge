@@ -4,6 +4,38 @@
   "framework": "vite",
   "rewrites": [
     {
+      "source": "/api/abn",
+      "destination": "/api/connect?route=abn"
+    },
+    {
+      "source": "/api/read-site",
+      "destination": "/api/connect?route=read-site"
+    },
+    {
+      "source": "/api/push",
+      "destination": "/api/connect?route=push"
+    },
+    {
+      "source": "/api/outlook",
+      "destination": "/api/connect?route=outlook"
+    },
+    {
+      "source": "/api/outlook-callback",
+      "destination": "/api/connect?route=outlook-callback"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/connect?route=health"
+    },
+    {
+      "source": "/api/triggers",
+      "destination": "/api/connect?route=triggers"
+    },
+    {
+      "source": "/api/contacts-waterfall",
+      "destination": "/api/connect?route=contacts-waterfall"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/:path*"
     },
@@ -25,10 +57,7 @@
     "api/cron-nightly.js": {
       "maxDuration": 60
     },
-    "api/triggers.js": {
-      "maxDuration": 60
-    },
-    "api/contacts-waterfall.js": {
+    "api/connect.js": {
       "maxDuration": 60
     },
     "api/hunter.js": {

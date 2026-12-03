@@ -11,6 +11,44 @@ const adminFetch = async (url) => {
   return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } })
 }
 
+// Live status of every outside service + which optional connections are switched on
+function ServiceHealthCard() {
+  const [loading, setLoading] = useState(false)
+  const [data, setData] = useState(null)
+  const run = async () => {
+    setLoading(true)
+    try { const r = await adminFetch('/api/health'); setData(await r.json()) } catch (e) { setData({ error: e.message }) }
+    setLoading(false)
+  }
+  useEffect(() => { run() }, [])
+  const OPT = [['outlook', 'Outlook / Microsoft 365', 'MS_CLIENT_ID + MS_CLIENT_SECRET'], ['abnLookup', 'ABN Lookup', 'ABN_GUID'], ['apollo', 'Apollo (contacts)', 'APOLLO_API_KEY'], ['lusha', 'Lusha (phone numbers)', 'LUSHA_API_KEY'], ['firecrawl', 'Firecrawl (website reader)', 'FIRECRAWL_API_KEY — optional, Jina works without a key'], ['push', 'Phone alerts', 'VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY'], ['email', 'Briefing emails (Resend)', 'RESEND_API_KEY'], ['cron', 'Nightly job secret', 'CRON_SECRET'], ['sentry', 'Error alerts (Sentry)', 'VITE_SENTRY_DSN']]
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card-title" style={{ margin: 0 }}>Service health</div>
+        <button className="btn btn-secondary btn-sm" onClick={run} disabled={loading}>{loading ? 'Checking…' : '↻ Re-check'}</button>
+      </div>
+      {data?.error && <div style={{ color: '#A32D2D', fontSize: 13, marginTop: 8 }}>❌ {String(data.error)}</div>}
+      {(data?.checks || []).map((c, i) => (
+        <div key={i} style={{ display: 'flex', gap: 10, fontSize: 13, padding: '7px 0', borderTop: i ? '0.5px solid #f3f3f3' : 'none', marginTop: i ? 0 : 8 }}>
+          <span>{c.ok ? '✅' : '❌'}</span><span style={{ fontWeight: 500, flex: 1 }}>{c.name}</span><span style={{ color: c.ok ? '#6b7280' : '#A32D2D', fontSize: 12, textAlign: 'right' }}>{c.detail}</span>
+        </div>
+      ))}
+      {data?.optional && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase', marginBottom: 4 }}>Optional connections</div>
+          {OPT.map(([k, label, env]) => (
+            <div key={k} style={{ display: 'flex', gap: 10, fontSize: 12, padding: '4px 0' }}>
+              <span>{data.optional[k] ? '🟢' : '⚪'}</span><span style={{ flex: 1 }}>{label}</span>{!data.optional[k] && <span style={{ color: '#9ca3af' }}>add {env}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 8 }}>The nightly job runs these checks too and emails/pushes admins if anything fails.</div>
+    </div>
+  )
+}
+
 // Runs the server-side nightly sweep on demand (normally Vercel Cron runs it at ~4am Perth)
 function NightlySweepCard() {
   const [running, setRunning] = useState(false)
@@ -594,6 +632,7 @@ export default function AdminView() {
             <div style={{ fontSize: 11, color: '#0F6E56', marginTop: 10, opacity: 0.7 }}>Sonnet 4 pricing ($3 / $15 per M tokens) · resets on page reload</div>
           </div>
 
+          <ServiceHealthCard />
           <NightlySweepCard />
 
           <div className="card">

@@ -25,6 +25,16 @@ const DEMO_TRIGGERS = [
   { company: 'Swan Valley Bakehouse', trigger: 'retail', trigger_label: 'New retail listing / product launch', title: 'New range ranged in 120 Woolworths stores', body: 'A new sourdough range has been ranged in Woolworths across WA and SA from January.', why_it_matters: 'Retail volumes usually outgrow manual bagging and flow-wrapping within months.', action: 'Ask how they plan to pack the new volume and offer a flow-wrap trial.', source_url: '', date: 'Nov 2026' },
 ]
 
+const LS_KEY = (id) => 'te_triggers_' + id
+const readLocal = (id) => { try { const v = JSON.parse(localStorage.getItem(LS_KEY(id)) || 'null'); return v && Array.isArray(v.items) ? v : null } catch (e) { return null } }
+const writeLocal = (id, v) => { try { localStorage.setItem(LS_KEY(id), JSON.stringify(v)) } catch (e) {} }
+const stamp = (t) => t.at || (t.date ? t.date + 'T04:00:00' : '') // nightly scans store a date only (~4am)
+const label = (t) => {
+  if (!t.at) return t.date === new Date().toLocaleDateString('en-CA') ? 'last night' : t.date
+  const d = new Date(t.at)
+  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })
+}
+
 export default function TriggerWatch({ goToResearch, setActiveId, setView }) {
   const { user, leads, dealAccounts, saveAccount, showToast } = useApp()
   const [items, setItems] = useState([])
@@ -34,13 +44,18 @@ export default function TriggerWatch({ goToResearch, setActiveId, setView }) {
   const profile = user ? (loadProfile(user.id) || {}) : {}
   const known = new Set([...(leads || []), ...(dealAccounts || [])].map(a => (a.name || '').toLowerCase()))
 
-  // Load last night's results (stored on the user by the nightly job)
+  // Show the most recent results: your last manual scan (kept on this device and on your account)
+  // or last night's scan — whichever is newer
   useEffect(() => {
     if (!user) return
     if (isDemoUser(user)) { setItems(DEMO_TRIGGERS); setAsOf('last night'); return }
+    const local = readLocal(user.id)
+    if (local) { setItems(local.items); setAsOf(label(local)) }
     sb.auth.getUser().then(({ data }) => {
       const t = data?.user?.user_metadata?.te_triggers
-      if (t && Array.isArray(t.items)) { setItems(t.items); setAsOf(t.date) }
+      if (t && Array.isArray(t.items) && (!local || stamp(t) > stamp(local))) {
+        setItems(t.items); setAsOf(label(t)); writeLocal(user.id, t)
+      }
     }).catch(() => {})
   }, [user])
 
@@ -50,6 +65,13 @@ export default function TriggerWatch({ goToResearch, setActiveId, setView }) {
       if (isDemoUser(user)) { await delay(1800); setItems(DEMO_TRIGGERS); setAsOf('just now'); setLoading(false); return }
       const res = await scanTriggers(profile, [...known])
       setItems(res.items || []); setAsOf('just now')
+      if ((res.items || []).length) {
+        const saved = { date: new Date().toLocaleDateString('en-CA'), at: new Date().toISOString(), items: res.items }
+        writeLocal(user.id, saved)
+        // Also keep it on your account so it shows on your phone and laptop
+        const meta = (await sb.auth.getUser()).data?.user?.user_metadata || {}
+        sb.auth.updateUser({ data: { ...meta, te_triggers: saved } }).catch(() => {})
+      }
       if (!(res.items || []).length) showToast('No strong buying triggers this month — try again in a few days', 'error')
     } catch (e) { showToast(e.message, 'error') }
     setLoading(false)
