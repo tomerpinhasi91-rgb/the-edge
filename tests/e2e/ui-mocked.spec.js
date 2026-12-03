@@ -94,3 +94,28 @@ test('Printable one-pager and Profile connections render', async ({ page }) => {
   await page.screenshot({ path: 'test-results/profile.png' })
   expect(errors, errors.join('\n')).toEqual([])
 })
+
+test('Trigger scan results are kept after leaving the tab and reloading', async ({ page }) => {
+  // A normal (non-demo) rep, so the real saved results are shown rather than demo data
+  const REP = { ...USER, email: 'rep@company.com' }
+  await mockBackend(page)
+  await page.route('**/*.supabase.co/auth/v1/token**', r => r.fulfill({ json: { access_token: JWT, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: REP } }))
+  await page.route('**/*.supabase.co/auth/v1/user**', r => r.fulfill({ json: REP }))
+  await page.goto('/')
+  await page.evaluate(() => {
+    localStorage.clear(); localStorage.setItem('te_view', 'leadroom'); localStorage.setItem('te_onboarded_00000000-0000-0000-0000-000000000001', '1')
+    localStorage.setItem('te_triggers_00000000-0000-0000-0000-000000000001', JSON.stringify({ date: '2026-12-03', at: '2026-12-03T06:00:00Z', items: [{ company: 'Kept Co', trigger: 'grant', trigger_label: 'Grant / funding', title: 'Saved result', body: 'b', action: 'a' }] }))
+  })
+  await page.goto('/')
+  await page.fill('input[type="email"]', REP.email)
+  await page.fill('input[type="password"]', 'x')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: /Triggers/ }).first().click()
+  await expect(page.getByText('Kept Co').first()).toBeVisible({ timeout: 10000 })
+  await page.getByRole('button', { name: /Prospects/ }).first().click()
+  await page.getByRole('button', { name: /Triggers/ }).first().click()
+  await expect(page.getByText('Kept Co').first()).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /Triggers/ }).first().click()
+  await expect(page.getByText('Kept Co').first()).toBeVisible({ timeout: 10000 })
+})
