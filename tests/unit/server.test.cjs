@@ -54,3 +54,22 @@ test('signed state tokens cannot be forged', () => {
   assert.equal(verifyState(t).u, 'abc')
   assert.equal(verifyState(t.slice(0, -2) + 'xx'), null)
 })
+
+test('mobile lookup (Lusha) picks a mobile and only runs for the chosen person', async () => {
+  const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  auth.requireUser = async () => ({ id: 'u1' })
+  const calls = []
+  shared.request = async (host, p) => {
+    calls.push(host)
+    if (host === 'api.lusha.com') return { ok: true, data: { contact: { data: { phoneNumbers: [{ number: '+61 8 1111 1111', phoneType: 'Phone' }, { number: '+61 400 000 000', phoneType: 'Mobile' }], emailAddresses: [] } } } }
+    return { ok: false }
+  }
+  process.env.LUSHA_API_KEY = 'l'
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const handler = require(api('_r_contacts-waterfall.js'))
+  const res = { setHeader() {}, status(c) { this.c = c; return this }, json(b) { this.b = b; return this }, end() { return this } }
+  await handler({ method: 'POST', headers: {}, body: { phonesOnly: true, domain: 'https://www.acme.com.au', people: [{ name: 'Jane Smith' }] } }, res)
+  assert.equal(res.c, 200)
+  assert.equal(res.b.people[0].phone, '+61 400 000 000')
+  assert.deepEqual(calls, ['api.lusha.com'])
+})

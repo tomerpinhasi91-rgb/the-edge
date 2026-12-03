@@ -410,6 +410,10 @@ export const authedPost = async (url, body) => {
 export const findDecisionMakers = (company, domain, people = [], discover = true, limits = {}) =>
   authedPost('/api/contacts-waterfall', { company, domain, people, discover, ...limits })
 
+// Mobile number for chosen people (Lusha) — costs Lusha credits, so only on request
+export const findMobiles = (domain, people) =>
+  authedPost('/api/contacts-waterfall', { phonesOnly: true, domain, people })
+
 // Buying-trigger scan for the rep's territory
 export const scanTriggers = (profile, exclude = []) =>
   authedPost('/api/triggers', { profile, exclude })
