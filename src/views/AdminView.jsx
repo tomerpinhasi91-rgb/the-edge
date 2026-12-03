@@ -2,6 +2,14 @@ import { useState, useEffect } from 'react'
 import { useApp } from '../lib/context'
 import { getTokenStats } from '../lib/ai'
 import { PRIORITY_COLORS, PRIORITY_BG, STAGE_LABELS, exportAccountsCSV } from '../lib/helpers'
+import { sb } from '../lib/supabase'
+
+// Calls an admin-only endpoint with the signed-in user's session token
+const adminFetch = async (url) => {
+  const { data } = await sb.auth.getSession()
+  const token = data?.session?.access_token || ''
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } })
+}
 
 const TABS = [
   { key: 'users', label: 'Users' },
@@ -62,20 +70,15 @@ export default function AdminView() {
   useEffect(() => {
     if (!isAdmin) return
 
-    // Load accounts via service-role API (works with RLS enabled)
-    const accountsPromise = fetch('/api/admin-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).then(r => r.json()).then(res => {
+    // Load accounts via service-role API (works with RLS enabled).
+    // The session token proves to the server that an admin is asking.
+    const accountsPromise = adminFetch('/api/admin-data').then(r => r.json()).then(res => {
       if (res.error) { showToast('Failed to load accounts: ' + res.error, 'error'); return [] }
       return res.rows || []
     }).catch(() => [])
 
     // Load auth users via admin API (shows users with zero accounts too)
-    const authPromise = fetch('/api/admin-users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    }).then(r => r.json()).then(res => {
+    const authPromise = adminFetch('/api/admin-users').then(r => r.json()).then(res => {
       if (res.error) {
         if (res.error.includes('SUPABASE_SERVICE_KEY')) setServiceKeyMissing(true)
         return []
@@ -182,7 +185,7 @@ export default function AdminView() {
     await test('Serper (Google)', () => fetch('/api/serper', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test' }) }))
     await test('Tavily', () => fetch('/api/tavily', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test', max_results: 1 }) }))
     await test('Hunter.io', () => fetch('/api/hunter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'test' }) }))
-    await test('Admin users API', () => fetch('/api/admin-users', { method: 'POST', headers: { 'Content-Type': 'application/json' } }))
+    await test('Admin users API', () => adminFetch('/api/admin-users'))
     setConnResult(results); setConnTesting(false)
   }
 
