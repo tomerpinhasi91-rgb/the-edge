@@ -4,6 +4,14 @@
   "framework": "vite",
   "rewrites": [
     {
+      "source": "/api/chat",
+      "destination": "/api/connect?route=chat"
+    },
+    {
+      "source": "/api/kb",
+      "destination": "/api/connect?route=kb"
+    },
+    {
       "source": "/api/abn",
       "destination": "/api/connect?route=abn"
     },

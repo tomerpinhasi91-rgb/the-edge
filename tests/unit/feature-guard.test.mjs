@@ -10,6 +10,8 @@ const MUST_HAVE = {
   'src/lib/ai.js': ['repairJSON', 'authedPost', 'DEFAULT_MODEL'],
   'src/views/AdminView.jsx': ['adminFetch', 'NightlySweepCard', 'ServiceHealthCard'],
   'api/admin-data.js': ['requireAdmin'],
+  'api/_chat.js': ['propose_actions', 'get_account', 'web_search', 'search_products', 'practicePrompt'],
+  'src/components/ui/ChatBot.jsx': ['ActionCard', 'startListening', 'PRACTICE_SCENARIOS', 'loadChatHistory'],
   'api/admin-users.js': ['requireAdmin'],
   'api/_r_health.js': ['requireAdmin'],
 }

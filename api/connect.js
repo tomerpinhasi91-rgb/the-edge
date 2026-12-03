@@ -9,6 +9,8 @@ const ROUTES = {
   health: () => require('./_r_health'),
   triggers: () => require('./_r_triggers'),
   'contacts-waterfall': () => require('./_r_contacts-waterfall'),
+  chat: () => require('./_r_chat'),
+  kb: () => require('./_r_kb'),
 }
 
 module.exports = async function handler(req, res) {
