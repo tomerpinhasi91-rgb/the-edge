@@ -39,23 +39,54 @@ async function details(abn) {
 }
 
 // Best active match for a company name (state breaks ties). Exported for the health check.
+// Words that don't identify a company
+const NOISE = new Set(['pty', 'ltd', 'limited', 'the', 'and', 'co', 'company', 'australia', 'australian', 'group', 'holdings', 'trust', 'trustee', 'for', 'of', 'aust'])
+const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !NOISE.has(w))
+// How much of the company's name appears in the registered name (0-1)
+const overlap = (a, b) => { const A = words(a), B = new Set(words(b)); return A.length ? A.filter(w => B.has(w)).length / A.length : 0 }
+const looksLikePerson = (n) => /^[A-Z' -]+,\s*[A-Z]/.test(String(n || '')) // "SURNAME, GIVEN NAMES"
+const isCompany = (n) => /\b(PTY|LTD|LIMITED|INCORPORATED|INC|CO-OPERATIVE|COOPERATIVE)\b/i.test(String(n || ''))
+
+// Best ACTIVE registered match for a company name. `state` should be where the COMPANY is
+// (from research), not the rep's territory. Exported for the health check.
 async function lookupByName(name, state) {
-  let d = await abr('/json/MatchingNames.aspx?maxResults=10&name=' + encodeURIComponent(name))
-  // Retry without the extra parameter in case the service rejects it
+  let d = await abr('/json/MatchingNames.aspx?maxResults=20&name=' + encodeURIComponent(name))
   if (!d || (!d.Names && d.Message)) d = await abr('/json/MatchingNames.aspx?name=' + encodeURIComponent(name))
   const names = (d && Array.isArray(d.Names)) ? d.Names : []
   const want = toState(state)
   const ranked = names
     .filter(n => n.Abn && n.IsCurrent !== false && n.IsCurrent !== 0)
-    .map(n => ({ ...n, _score: (n.Score || 0) + (want && n.State === want ? 15 : 0) }))
+    .map(n => {
+      let score = n.Score || 0
+      if (n.NameType === 'Entity Name') score += 15         // the registered legal name, not an old trading name
+      if (isCompany(n.Name)) score += 20                    // a company, not an individual
+      if (looksLikePerson(n.Name)) score -= 40              // sole trader's personal name
+      if (want && n.State === want) score += 10             // same state as the company
+      score += Math.round(overlap(name, n.Name) * 20)       // name actually matches
+      return { ...n, _score: score }
+    })
     .sort((a, b) => b._score - a._score)
   if (!ranked.length) return { result: null, message: lastProblem || 'No ABN match for "' + name + '"' }
-  const best = await details(ranked[0].Abn)
-  if (best) best.matchScore = ranked[0].Score || 0
-  return {
-    result: best, message: best ? '' : lastProblem,
-    alternatives: ranked.slice(1, 4).map(n => ({ abn: fmtAbn(n.Abn), name: n.Name, state: n.State, postcode: n.Postcode }))
+
+  // Check the top few: use the first one that is Active and clearly the same business
+  let fallback = null
+  const seenAbn = new Set()
+  for (const cand of ranked) {
+    if (seenAbn.has(cand.Abn)) continue
+    seenAbn.add(cand.Abn)
+    if (seenAbn.size > 4) break
+    const det = await details(cand.Abn)
+    if (!det) continue
+    const nameFit = Math.max(overlap(name, det.entityName), ...det.businessNames.map(bn => overlap(name, bn)), overlap(name, cand.Name))
+    det.matchScore = cand.Score || 0
+    det.matchedName = cand.Name
+    if (/active/i.test(det.status) && nameFit >= 0.5 && !(looksLikePerson(det.entityName) && isCompany(name))) {
+      return { result: det, message: '', alternatives: ranked.filter(r => r.Abn !== cand.Abn).slice(0, 3).map(n => ({ abn: fmtAbn(n.Abn), name: n.Name, state: n.State, postcode: n.Postcode })) }
+    }
+    if (!fallback) fallback = { det, nameFit }
   }
+  const why = fallback && !/active/i.test(fallback.det.status) ? 'only a ' + fallback.det.status.toLowerCase() + ' ABN found under this name' : 'no confident match — check abr.business.gov.au'
+  return { result: null, message: why }
 }
 
 module.exports = async function handler(req, res) {

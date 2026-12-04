@@ -139,27 +139,49 @@ test('product knowledge: chunks documents and finds the right spec', async () =>
   assert.match(r.results[0].text, /FW-200/)
 })
 
-test('ABN Lookup: parses the real JSONP replies, prefers the right state, and reports problems', async () => {
+test('ABN Lookup: picks the active company, not a cancelled sole trader in the rep\'s state (Stella Foods case)', async () => {
   const shared = require(api('_shared.js'))
   const urls = []
   let mode = 'ok'
+  const DETAILS = {
+    '25116982330': { Abn: '25116982330', AbnStatus: 'Cancelled', AddressState: 'WA', AddressPostcode: '6003', EntityName: 'CHRETIEN, MAGALI MARIE ANDREA', EntityTypeName: 'Individual/Sole Trader', BusinessName: ['STELLA FOODS'], Message: '' },
+    '99888777666': { Abn: '99888777666', AbnStatus: 'Active', AddressState: 'NSW', AddressPostcode: '2250', EntityName: 'STELLA FOODS AUSTRALIA PTY LTD', EntityTypeName: 'Australian Private Company', BusinessName: [], Message: '' },
+  }
   shared.request = async (host, p) => {
     urls.push(p)
     if (mode === 'badguid') return { ok: true, status: 200, data: { raw: 'cb({"Message":"The GUID entered is not recognised as a Registered Party","Names":[]})' } }
-    if (p.includes('MatchingNames')) return { ok: true, status: 200, data: { raw: 'cb({"Message":"","Names":[{"Abn":"11111111111","AbnStatus":"0000000001","IsCurrent":true,"Name":"RIVALEA (AUSTRALIA) PTY LTD","NameType":"Entity Name","Postcode":"2646","Score":95,"State":"NSW"},{"Abn":"22222222222","IsCurrent":true,"Name":"RIVALEA WA","Postcode":"6000","Score":92,"State":"WA"}]})' } }
-    if (p.includes('AbnDetails') && p.includes('22222222222')) return { ok: true, status: 200, data: { raw: 'cb({"Abn":"22222222222","AbnStatus":"Active","AddressPostcode":"6000","AddressState":"WA","BusinessName":[],"EntityName":"RIVALEA WA PTY LTD","EntityTypeName":"Australian Private Company","Gst":"2000-07-01","Message":""})' } }
-    return { ok: true, status: 200, data: { raw: 'cb({"Message":"Search text is not a valid ABN"})' } }
+    if (p.includes('MatchingNames')) return { ok: true, status: 200, data: { raw: 'cb(' + JSON.stringify({ Message: '', Names: [
+      { Abn: '25116982330', IsCurrent: true, Name: 'STELLA FOODS', NameType: 'Business Name', Postcode: '6003', Score: 100, State: 'WA' },
+      { Abn: '99888777666', IsCurrent: true, Name: 'STELLA FOODS AUSTRALIA PTY LTD', NameType: 'Entity Name', Postcode: '2250', Score: 98, State: 'NSW' },
+    ] }) + ')' } }
+    const abn = (p.match(/abn=(\d+)/) || [])[1]
+    return { ok: true, status: 200, data: { raw: 'cb(' + JSON.stringify(DETAILS[abn] || { Message: 'not found' }) + ')' } }
   }
   process.env.ABN_GUID = ' "5c29e65e-1c8f-4a5f-881b-f6f28933d7d1" \n'
   delete require.cache[api('_r_abn.js')]
   const { lookupByName } = require(api('_r_abn.js'))
-  const r = await lookupByName('Rivalea', 'Perth WA')
-  assert.equal(r.result.abn, '22 222 222 222')          // WA match preferred for a Perth search
-  assert.equal(r.result.entityName, 'RIVALEA WA PTY LTD')
+  // The rep is in WA, but the company is in Erina NSW — the company's location is what's passed now
+  const r = await lookupByName('Stella Foods Australia Pty Ltd', 'Erina, NSW, Australia')
+  assert.equal(r.result.entityName, 'STELLA FOODS AUSTRALIA PTY LTD')
   assert.equal(r.result.status, 'Active')
-  assert.match(urls[0], /guid=5c29e65e-1c8f-4a5f-881b-f6f28933d7d1$/) // stray quotes/spaces stripped
+  // Even if WA were passed, a cancelled sole trader must never be shown as the company's ABN
+  const r2 = await lookupByName('Stella Foods', 'Perth WA')
+  assert.equal(r2.result.entityName, 'STELLA FOODS AUSTRALIA PTY LTD')
+  assert.match(urls[0], /guid=5c29e65e-1c8f-4a5f-881b-f6f28933d7d1$/)
   mode = 'badguid'
-  const bad = await lookupByName('Rivalea', 'WA')
+  const bad = await lookupByName('Stella Foods', 'NSW')
   assert.equal(bad.result, null)
   assert.match(bad.message, /GUID entered is not recognised/)
+})
+
+test('ABN Lookup: says so when only a cancelled ABN exists', async () => {
+  const shared = require(api('_shared.js'))
+  shared.request = async (host, p) => p.includes('MatchingNames')
+    ? { ok: true, status: 200, data: { raw: 'cb({"Message":"","Names":[{"Abn":"11111111111","IsCurrent":true,"Name":"OLD MEATS PTY LTD","NameType":"Entity Name","Score":100,"State":"WA"}]})' } }
+    : { ok: true, status: 200, data: { raw: 'cb({"Abn":"11111111111","AbnStatus":"Cancelled","EntityName":"OLD MEATS PTY LTD","BusinessName":[],"Message":""})' } }
+  delete require.cache[api('_r_abn.js')]
+  const { lookupByName } = require(api('_r_abn.js'))
+  const r = await lookupByName('Old Meats', 'WA')
+  assert.equal(r.result, null)
+  assert.match(r.message, /only a cancelled ABN/)
 })
