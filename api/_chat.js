@@ -111,7 +111,7 @@ const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              type: { type: 'string', enum: ['log_activity', 'add_reminder', 'update_stage', 'update_deal', 'add_contact', 'add_note', 'save_lead', 'draft_email'] },
+              type: { type: 'string', enum: ['log_activity', 'add_reminder', 'update_stage', 'update_deal', 'add_contact', 'add_note', 'save_lead', 'draft_email', 'start_practice'] },
               account: { type: 'string', description: 'Account id or name (for save_lead: the new company name)' },
               summary: { type: 'string', description: 'One short line shown on the confirm button, e.g. "Log call with Peter Nguyen (3 Dec)"' },
               activity_type: { type: 'string', enum: ['call', 'meeting', 'email', 'note', 'demo', 'proposal'] },
@@ -122,7 +122,10 @@ const TOOLS = [
               dealValue: { type: 'string' }, nextMeeting: { type: 'string' }, timeline: { type: 'string' }, risk: { type: 'string', enum: ['low', 'medium', 'high'] },
               name: { type: 'string' }, role: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' },
               industry: { type: 'string' }, location: { type: 'string' }, website: { type: 'string' }, why: { type: 'string' },
-              to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' }
+              to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' },
+              scenario: { type: 'string', enum: ['objection', 'cold_call', 'discovery', 'follow_up', 'negotiation', 'closing'], description: 'start_practice only' },
+              persona: { type: 'string', enum: ['plant', 'engineer', 'procurement', 'owner', 'cfo', 'ops'], description: 'start_practice only' },
+              difficulty: { type: 'string', enum: ['friendly', 'realistic', 'tough'] }, objection: { type: 'string' }, contact: { type: 'string', description: 'start_practice: contact name to rehearse with' }
             },
             required: ['type', 'account', 'summary']
           }
@@ -158,7 +161,7 @@ async function runTool(name, input, ctx) {
     for (const act of (input.actions || []).slice(0, 6)) {
       if (act.type === 'save_lead') { valid.push({ ...act, accountName: act.name || act.account }); continue }
       const a = findAccount(ctx.accounts, act.account)
-      if (!a && act.type !== 'draft_email') { valid.push({ ...act, error: 'No account matching "' + act.account + '"' }); continue }
+      if (!a && act.type !== 'draft_email' && act.type !== 'start_practice') { valid.push({ ...act, error: 'No account matching "' + act.account + '"' }); continue }
       valid.push({ ...act, accountId: a ? a.id : null, accountName: a ? a.name : act.account })
     }
     valid.forEach((v, i) => ctx.actions.push({ ...v, _id: Date.now().toString(36) + i }))
@@ -188,6 +191,7 @@ HOW TO WORK:
 - When logging from a voice-style debrief, pull out: who they spoke to, what was discussed, decisions, objections, next step and date. Suggest a reminder for the next step when there is one.
 - For "what should I focus on", rank by urgency: urgent signals, deals in proposal/negotiate/closing gone quiet, overdue reminders, high-value deals.
 - Emails: use draft_email with a clear subject; sign off with the rep's first name.
+- "Practise / rehearse my meeting with X" or "practise an objection": call get_account if an account is named, then propose start_practice with the account, the contact, the best scenario, the persona that matches the contact's role, and the objection if one was mentioned or appears in recent notes. This opens the Sales Gym.
 - Keep answers short and scannable on a phone: a sentence or two, or a few bullets. No markdown headings or tables.
 - If a photo is attached (a product, pack or brand), identify the company and what it means for selling to them.
 
@@ -265,4 +269,4 @@ async function chatTurn({ userId, messages, repContext, mode, practice }) {
   return { reply, actions: ctx.actions, sources, docsUsed: ctx.docsUsed, usage }
 }
 
-module.exports = { chatTurn, loadHistory, saveHistory, clearHistory, textOnly, findAccount, pipelineIndex, systemPrompt, TOOLS }
+module.exports = { chatTurn, loadHistory, saveHistory, clearHistory, textOnly, findAccount, pipelineIndex, systemPrompt, TOOLS, loadAccounts, accountDetail, anthropic }

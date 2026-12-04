@@ -118,10 +118,11 @@ const forSpeech = (t) => String(t || '')
   .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
   .replace(/\n+/g, '. ')
 
-export function speak(text) {
-  if (!('speechSynthesis' in window)) return
+export function speak(text, onEnd) {
+  if (!('speechSynthesis' in window)) { onEnd && onEnd(); return }
   window.speechSynthesis.cancel()
   const u = new SpeechSynthesisUtterance(forSpeech(text).slice(0, 1200))
+  if (onEnd) { u.onend = () => onEnd(); u.onerror = () => onEnd() }
   u.lang = 'en-AU'
   const voices = window.speechSynthesis.getVoices()
   const v = voices.find(x => x.lang === 'en-AU') || voices.find(x => x.lang && x.lang.startsWith('en'))

@@ -36,6 +36,9 @@ export default function Sidebar({ view, setView, activeId, setActiveId }) {
             >
               🎯 Lead Room
             </button>
+            <button className={'nav-item' + (view === 'gym' ? ' active' : '')} onClick={() => go('gym')}>
+              🥊 Sales Gym
+            </button>
             <button className={'nav-item' + (view === 'profile' ? ' active' : '')} onClick={() => go('profile')}>
               👤 My profile
             </button>

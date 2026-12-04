@@ -11,6 +11,7 @@ const ROUTES = {
   'contacts-waterfall': () => require('./_r_contacts-waterfall'),
   chat: () => require('./_r_chat'),
   kb: () => require('./_r_kb'),
+  gym: () => require('./_r_gym'),
 }
 
 module.exports = async function handler(req, res) {

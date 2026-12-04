@@ -6,6 +6,7 @@ import { ev } from '../../lib/analytics'
 import Spinner from './Spinner'
 import { isDemoUser } from '../../lib/demo'
 import { OutlookSend } from '../shared/EmailsTab'
+import { launchGym } from '../../lib/gym'
 import { sendChat, loadChatHistory, clearChatHistory, applyAction, repContextFor, voiceSupported, startListening, speak, stopSpeaking, PRACTICE_SCENARIOS } from '../../lib/chat'
 
 const STARTERS = [
@@ -140,7 +141,7 @@ const PREFILL_STARTERS = [
   { label: '⏰ Set a reminder…', text: 'Remind me to ' },
 ]
 
-const ACTION_ICON = { log_activity: '📝', add_reminder: '⏰', update_stage: '➡️', update_deal: '💰', add_contact: '👤', add_note: '🗒️', save_lead: '⭐', draft_email: '✉️' }
+const ACTION_ICON = { start_practice: '🥊', log_activity: '📝', add_reminder: '⏰', update_stage: '➡️', update_deal: '💰', add_contact: '👤', add_note: '🗒️', save_lead: '⭐', draft_email: '✉️' }
 
 function ActionCard({ action, onConfirm, onSkip, account }) {
   const [state, setState] = useState(action._state || 'pending')
@@ -156,6 +157,16 @@ function ActionCard({ action, onConfirm, onSkip, account }) {
           {msg && <span style={{ color: '#0F6E56', alignSelf: 'center' }}>{msg}</span>}
         </div>
         <OutlookSend subject={action.subject} body={action.body} contacts={account?.contacts || []} defaultTo={action.to || ''} onSent={() => onConfirm({ ...action, type: 'log_activity', activity_type: 'email', title: 'Sent: ' + (action.subject || 'email'), notes: (action.body || '').slice(0, 500) }, true)} />
+      </div>
+    )
+  }
+  if (action.type === 'start_practice') {
+    return (
+      <div style={{ border: '0.5px solid #e8b4b4', borderRadius: 10, padding: '8px 10px', background: '#fff8f8', fontSize: 12 }}>
+        <div style={{ fontWeight: 600, color: '#7a2e2e' }}>🥊 {action.summary}</div>
+        <div style={{ color: '#6b7280', marginTop: 2 }}>{[action.accountName, action.contact, action.scenario, action.difficulty].filter(Boolean).join(' · ')}</div>
+        <button className="btn btn-primary btn-sm" style={{ fontSize: 11, marginTop: 6, background: '#7a2e2e', borderColor: '#7a2e2e' }}
+          onClick={() => launchGym({ autostart: true, scenario: action.scenario || 'objection', objection: action.objection || '', persona: action.persona || 'plant', difficulty: action.difficulty || 'realistic', account: action.accountName || '', contact: action.contact || '' })}>▶ Start in Sales Gym</button>
       </div>
     )
   }
@@ -412,7 +423,7 @@ export default function ChatBot() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-              {!practice && <button onClick={() => setPracticePicker(v => !v)} title="Practise handling an objection" style={HDR_BTN}>🥊</button>}
+              {!practice && <button onClick={() => { setOpen(false); launchGym({}) }} title="Open the Sales Gym" style={HDR_BTN}>🥊</button>}
               <button onClick={toggleSpeak} title={speakOn ? 'Stop reading answers aloud' : 'Read answers aloud'} style={{ ...HDR_BTN, background: speakOn ? 'rgba(255,255,255,0.35)' : HDR_BTN.background }}>{speakOn ? '🔊' : '🔈'}</button>
               {(shown.length > 0 || practice) && <button onClick={clear} style={{ ...HDR_BTN, fontSize: 11, padding: '4px 8px', width: 'auto' }}>{practice ? 'End' : 'Clear'}</button>}
             </div>
@@ -444,7 +455,7 @@ export default function ChatBot() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
                   {SMART_STARTERS.map(s => <button key={s} onClick={() => send(s)} style={CHIP}>{s}</button>)}
                   {PREFILL_STARTERS.map(s => <button key={s.label} onClick={() => { setInput(s.text); inputRef.current?.focus() }} style={CHIP}>{s.label}</button>)}
-                  <button onClick={() => setPracticePicker(true)} style={{ ...CHIP, borderColor: '#e8b4b4', color: '#7a2e2e', background: '#fff8f8' }}>🥊 Practise an objection</button>
+                  <button onClick={() => { setOpen(false); launchGym({}) }} style={{ ...CHIP, borderColor: '#e8b4b4', color: '#7a2e2e', background: '#fff8f8' }}>🥊 Sales Gym</button>
                 </div>
                 <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>How do I…</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

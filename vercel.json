@@ -4,6 +4,10 @@
   "framework": "vite",
   "rewrites": [
     {
+      "source": "/api/gym",
+      "destination": "/api/connect?route=gym"
+    },
+    {
       "source": "/api/chat",
       "destination": "/api/connect?route=chat"
     },

@@ -185,3 +185,39 @@ test('ABN Lookup: says so when only a cancelled ABN exists', async () => {
   assert.equal(r.result, null)
   assert.match(r.message, /only a cancelled ABN/)
 })
+
+test('Sales Gym: buyer turn with coach + claim flag, method applied, scorecard saved', async () => {
+  const shared = require(api('_shared.js'))
+  const sent = [], saved = []
+  shared.sbGet = async () => ({ ok: true, data: [{ id: 1, data: { id: 'd1', _type: 'account', name: 'Summit Packaging', opportunity: 'Tray sealer line', contacts: [{ name: 'Alicia Drummond', title: 'COO' }], activities: [{ date: '2026-11-20', title: 'Call', notes: 'Alicia said the price is too high compared to Multivac' }] } }] })
+  shared.integrationsGet = async (u, prov) => prov === 'kb' ? [{ key: 'd', data: { title: 'TS-400 brochure', chunks: ['TS-400 tray sealer speed up to 40 packs per minute'] } }] : []
+  shared.integrationsPut = async (u, prov, key, data) => { saved.push({ prov, key, data }); return { ok: true } }
+  shared.request = async (host, p, o) => {
+    sent.push(o.body)
+    const sys = o.body.system || ''
+    if (sys.includes('Score this role-play')) return { ok: true, status: 200, data: { content: [{ type: 'text', text: '{"overall":6,"scores":{"listening":7,"questioning":5,"value":6,"objection_handling":6,"next_step":4,"method_fit":5},"summary":"ok","strengths":["a"],"improve":["b"],"weakest_area":"next_step","next_drill":{"scenario":"closing","persona":"owner","difficulty":"realistic","why":"x"}}' }] } }
+    return { ok: true, status: 200, data: { content: [{ type: 'text', text: '```json\n{"buyer":"60 a minute? Multivac told us 45 max.","coach":"Good confidence, wrong number — anchor on the brochure figure.","flag":"You said 60 packs/min — the TS-400 brochure says up to 40","ended":false}\n```' }] } }
+  }
+  process.env.ANTHROPIC_API_KEY = 'k'
+  for (const f of ['_chat.js', '_kb.js', '_gym.js']) delete require.cache[api(f)]
+  const gym = require(api('_gym.js'))
+  const setup = { persona: 'engineer', difficulty: 'tough', scenario: 'objection', objection: 'Too expensive', account: 'Summit', contact: 'Alicia Drummond', coaching: 'each', method: { name: 'Edelman method', text: 'עקרון 1: להקשיב יותר מלדבר. Principle 2: always close on a dated next step.' } }
+  const msgs = [{ role: 'assistant', content: 'Your price is too high.' }, { role: 'user', content: 'Our TS-400 does 60 packs a minute, so it pays for itself.' }]
+  const t = await gym.turn({ userId: 'u1', setup, messages: msgs })
+  assert.match(t.buyer, /Multivac/)
+  assert.match(t.flag, /40/)
+  assert.ok(t.coach)
+  const sys = sent[0].system
+  assert.match(sys, /Alicia Drummond/)              // rehearsing the real contact
+  assert.match(sys, /up to 40 packs/)                // grounded in the uploaded brochure
+  assert.match(sys, /Edelman method/)                // coaching method applied
+  assert.match(sys, /Tough/)
+  const card = await gym.score({ userId: 'u1', setup, messages: msgs })
+  assert.equal(card.card.overall, 6)
+  const s = saved.find(x => x.prov === 'gym' && x.key.startsWith('gym_'))
+  assert.equal(s.data.setup.method, 'Edelman method')
+  assert.match(s.data.label, /Objection drill: Too expensive · Summit Packaging/)
+  // "coach at the end" mode returns no tip during the session
+  const quiet = await gym.turn({ userId: 'u1', setup: { ...setup, coaching: 'end' }, messages: msgs })
+  assert.equal(quiet.coach, null)
+})
