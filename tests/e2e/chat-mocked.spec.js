@@ -60,7 +60,7 @@ test('assistant prepares a logged call + reminder, and Confirm saves them to the
   expect(errors, errors.join('\n')).toEqual([])
 })
 
-test('chat history loads, and practice mode shows buyer and coach', async ({ page }) => {
+test('chat history loads, and the 🥊 button opens the Sales Gym', async ({ page }) => {
   await setup(page, {
     chat: r => {
       const body = r.request().postDataJSON()
@@ -72,12 +72,9 @@ test('chat history loads, and practice mode shows buyer and coach', async ({ pag
   await page.locator('button[title="Edge Assistant"]').click()
   await expect(page.getByText('Rivalea is waiting on the RFQ.')).toBeVisible({ timeout: 10000 })
   await expect(page.getByText(/Earlier conversation/)).toBeVisible()
-  await page.locator('button[title="Practise handling an objection"]').click()
-  await page.getByRole('button', { name: 'Your price is too high' }).click()
-  await expect(page.getByText(/15% higher/)).toBeVisible({ timeout: 10000 })
-  await page.getByPlaceholder(/Your answer to the buyer/).fill('Think about lifetime cost')
-  await page.keyboard.press('Enter')
-  await expect(page.getByText('Anchor on downtime cost.')).toBeVisible({ timeout: 10000 })
+  // 🥊 in the chat now opens the Sales Gym
+  await page.locator('button[title="Open the Sales Gym"]').click()
+  await expect(page.getByText('Practise real conversations. Get coached.')).toBeVisible({ timeout: 10000 })
   await page.screenshot({ path: 'test-results/chat-practice.png' })
 })
 

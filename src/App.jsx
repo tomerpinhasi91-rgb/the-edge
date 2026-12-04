@@ -8,6 +8,7 @@ import ChatBot from './components/ui/ChatBot'
 import OnboardingModal from './components/ui/OnboardingModal'
 import AuthScreen from './views/AuthScreen'
 import ProfileView from './views/ProfileView'
+import SalesGymView from './views/SalesGymView'
 import AdminView from './views/AdminView'
 import AccountView from './views/AccountView'
 import LeadView from './views/LeadView'
@@ -125,6 +126,13 @@ export default function App() {
   const [view, setViewRaw] = useState(getPersistedView)
   const [activeId, setActiveIdRaw] = useState(getPersistedActive)
 
+  // The chat (or anything else) can open the Sales Gym with a session ready to start
+  useEffect(() => {
+    const open = () => { setView('gym'); setTimeout(() => window.dispatchEvent(new CustomEvent('edge:gym-launch')), 120) }
+    window.addEventListener('edge:open-gym', open)
+    return () => window.removeEventListener('edge:open-gym', open)
+  }, [])
+
   // Show onboarding modal for new users who haven't filled in their profile
   const [showOnboarding, setShowOnboarding] = useState(false)
   useEffect(() => {
@@ -167,6 +175,7 @@ export default function App() {
   const renderMain = () => {
     if (view === 'leadroom') return <LeadRoomView setView={setView} setActiveId={setActiveId} />
     if (view === 'profile') return <ProfileView />
+    if (view === 'gym') return <SalesGymView />
     if (view === 'admin') return <AdminView />
     if (view === 'new-account') return <NewAccountView onSave={(id) => { setActiveId(id); setView('account') }} onCancel={() => setView(isNewUser ? 'leadroom' : 'leadroom')} />
     if (view === 'account' && activeAccount) return <AccountView account={activeAccount} setView={setView} />
@@ -182,7 +191,7 @@ export default function App() {
         <MorningBriefing accounts={accounts} user={user} setView={setView} setActiveId={setActiveId} />
         <MobileAccountSwitcher accounts={accounts} activeId={activeId} setActiveId={setActiveId} view={view} />
         <ErrorBoundary>
-          {isNewUser && view !== 'new-account' && view !== 'leadroom' && view !== 'profile' && view !== 'admin'
+          {isNewUser && view !== 'new-account' && view !== 'leadroom' && view !== 'profile' && view !== 'admin' && view !== 'gym'
             ? <EmptyState setView={setView} />
             : renderMain()
           }

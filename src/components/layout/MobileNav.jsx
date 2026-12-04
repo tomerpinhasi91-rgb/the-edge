@@ -11,6 +11,7 @@ export default function MobileNav({ view, setView, setActiveId, accounts }) {
     { key: 'leadroom', icon: '🔍', label: 'Research' },
     { key: 'lead',     icon: '📋', label: 'Leads',   badge: leads.length },
     { key: 'account',  icon: '💼', label: 'Deals',   badge: deals.length },
+    { key: 'gym',      icon: '🥊', label: 'Gym' },
     { key: 'profile',  icon: '👤', label: 'Profile' },
   ]
   if (isAdmin) items.push({ key: 'admin', icon: '⚙️', label: 'Admin' })
