@@ -24,6 +24,11 @@ async function runHealthChecks() {
       const s = r.data && r.data.data && r.data.data.requests && r.data.data.requests.searches
       return s ? `${s.used}/${s.available} searches used this month` : 'ok'
     }),
+    ...(process.env.ABN_GUID ? [check('ABN Lookup', async () => {
+      const r = await require('./_r_abn').lookupByName('Woolworths Group', 'NSW')
+      if (!r.result) throw new Error(r.message || 'no result')
+      return 'found ' + r.result.entityName + ' (' + r.result.status + ')'
+    })] : []),
     check('Tavily (search)', async () => {
       if (!process.env.TAVILY_API_KEY) throw new Error('TAVILY_API_KEY not set')
       const r = await request('api.tavily.com', '/search', { method: 'POST', headers: { Authorization: 'Bearer ' + process.env.TAVILY_API_KEY }, body: { query: 'test', max_results: 1 } })

@@ -138,3 +138,28 @@ test('product knowledge: chunks documents and finds the right spec', async () =>
   const r = await kb.searchDocs('u1', 'flow wrapper speed packs per minute')
   assert.match(r.results[0].text, /FW-200/)
 })
+
+test('ABN Lookup: parses the real JSONP replies, prefers the right state, and reports problems', async () => {
+  const shared = require(api('_shared.js'))
+  const urls = []
+  let mode = 'ok'
+  shared.request = async (host, p) => {
+    urls.push(p)
+    if (mode === 'badguid') return { ok: true, status: 200, data: { raw: 'cb({"Message":"The GUID entered is not recognised as a Registered Party","Names":[]})' } }
+    if (p.includes('MatchingNames')) return { ok: true, status: 200, data: { raw: 'cb({"Message":"","Names":[{"Abn":"11111111111","AbnStatus":"0000000001","IsCurrent":true,"Name":"RIVALEA (AUSTRALIA) PTY LTD","NameType":"Entity Name","Postcode":"2646","Score":95,"State":"NSW"},{"Abn":"22222222222","IsCurrent":true,"Name":"RIVALEA WA","Postcode":"6000","Score":92,"State":"WA"}]})' } }
+    if (p.includes('AbnDetails') && p.includes('22222222222')) return { ok: true, status: 200, data: { raw: 'cb({"Abn":"22222222222","AbnStatus":"Active","AddressPostcode":"6000","AddressState":"WA","BusinessName":[],"EntityName":"RIVALEA WA PTY LTD","EntityTypeName":"Australian Private Company","Gst":"2000-07-01","Message":""})' } }
+    return { ok: true, status: 200, data: { raw: 'cb({"Message":"Search text is not a valid ABN"})' } }
+  }
+  process.env.ABN_GUID = ' "5c29e65e-1c8f-4a5f-881b-f6f28933d7d1" \n'
+  delete require.cache[api('_r_abn.js')]
+  const { lookupByName } = require(api('_r_abn.js'))
+  const r = await lookupByName('Rivalea', 'Perth WA')
+  assert.equal(r.result.abn, '22 222 222 222')          // WA match preferred for a Perth search
+  assert.equal(r.result.entityName, 'RIVALEA WA PTY LTD')
+  assert.equal(r.result.status, 'Active')
+  assert.match(urls[0], /guid=5c29e65e-1c8f-4a5f-881b-f6f28933d7d1$/) // stray quotes/spaces stripped
+  mode = 'badguid'
+  const bad = await lookupByName('Rivalea', 'WA')
+  assert.equal(bad.result, null)
+  assert.match(bad.message, /GUID entered is not recognised/)
+})
