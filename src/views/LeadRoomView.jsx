@@ -651,12 +651,13 @@ function CompanyResearch({ user, saveAccount, showToast, setActiveId, setView, g
       ev.companyResearched(name, true)
       setProfile(cachedProfile)
       // Saved before ABN Lookup was switched on? Fetch it now and update the saved copy.
-      if (!cachedProfile.abn && !cachedProfile.abnNote && !isDemoUser(user)) {
-        authedPost('/api/abn', { name: cachedProfile.legalName || cachedProfile.name, state: place || cachedProfile.location || '' }).then(r => {
+      if (cachedProfile.abnV !== 2 && !isDemoUser(user)) {
+        authedPost('/api/abn', { name: cachedProfile.name, state: cachedProfile.location || place || '' }).then(r => {
           if (!r || r.configured === false) return
+          const base = { ...cachedProfile, abn: undefined, legalName: undefined, abnStatus: undefined, abnNote: undefined, abnState: undefined, abnPostcode: undefined, entityType: undefined, abnV: 2 }
           const upd = r.result
-            ? { ...cachedProfile, abn: r.result.abn, abnStatus: r.result.status, legalName: r.result.entityName, abnState: r.result.state, abnPostcode: r.result.postcode, entityType: r.result.entityType }
-            : { ...cachedProfile, abnNote: r.message || 'No ABN match' }
+            ? { ...base, abn: r.result.abn, abnStatus: r.result.status, legalName: r.result.entityName, abnState: r.result.state, abnPostcode: r.result.postcode, entityType: r.result.entityType }
+            : { ...base, abnNote: r.message || 'No ABN match' }
           setProfile(upd); lsSet(LS_RESEARCH, upd); setResearchCache(cacheKey, upd)
         }).catch(() => {})
       }
@@ -689,7 +690,6 @@ function CompanyResearch({ user, saveAccount, showToast, setActiveId, setView, g
 
       // Read the company's own website (products, sites, capacity) and look up its ABN, in parallel
       const siteUrl = guessCompanySite(name, serper.status === 'fulfilled' ? serper.value : null)
-      const abnPromise = authedPost('/api/abn', { name, state: place || userProfile?.territory || '' }).catch(() => null)
       if (siteUrl) {
         setStatus('Reading ' + siteUrl.replace(/^https?:\/\/(www\.)?/, '').split('/')[0] + '...')
         const site = await Promise.race([authedPost('/api/read-site', { url: siteUrl, maxChars: 3500 }).catch(() => null), new Promise(r => setTimeout(() => r(null), 16000))])
@@ -749,14 +749,16 @@ Stakeholder rules:
         if ((!parsed.stakeholders || parsed.stakeholders.length === 0) && liStakeholders.length > 0) {
           parsed.stakeholders = liStakeholders
         }
-        // Official business record (ABN Lookup) — legal name, status, state
-        const abn = await abnPromise
+        // Official business record (ABN Lookup) — matched on the company's own name and location
+        setStatus('Found: ' + parsed.name + ' — checking ABN...')
+        const abn = await authedPost('/api/abn', { name: parsed.name || name, state: parsed.location || place || '' }).catch(() => null)
         if (abn && abn.result) {
           parsed.abn = abn.result.abn; parsed.abnStatus = abn.result.status; parsed.legalName = abn.result.entityName
           parsed.abnState = abn.result.state; parsed.abnPostcode = abn.result.postcode; parsed.entityType = abn.result.entityType
         } else if (abn && abn.configured !== false) {
           parsed.abnNote = abn.message || 'No ABN match'
         }
+        if (abn && abn.configured !== false) parsed.abnV = 2
         if (!parsed.website && siteUrl) parsed.website = siteUrl
         // Contact waterfall: match/find each stakeholder's email and verify it (Hunter credits are capped)
         const domain = (parsed.website || '').replace(/^https?:\/\/(www\.)?/, '').split('/')[0]
