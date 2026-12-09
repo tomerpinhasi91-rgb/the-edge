@@ -13,7 +13,20 @@ export default function AuthScreen() {
   const [inlineError, setInlineError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
 
+  const [resetSent, setResetSent] = useState(false)
+
+  // Forgot password: email a link that signs you in and asks for a new password
+  const sendReset = async () => {
+    if (!email.trim()) { setInlineError('Enter your email first'); return }
+    setLoading(true); setInlineError('')
+    const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin + '/' })
+    setLoading(false)
+    if (error) setInlineError(error.message)
+    else setResetSent(true)
+  }
+
   const submit = async () => {
+    if (mode === 'reset') return sendReset()
     if (!email.trim() || !password.trim()) { setInlineError('Enter your email and password'); return }
     setLoading(true); setInlineError(''); setConfirmed(false)
     try {
@@ -60,11 +73,27 @@ export default function AuthScreen() {
           <input className="form-input" type="email" value={email} onChange={e => setEmail(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && submit()} placeholder="you@company.com" autoFocus />
         </div>
-        <div style={{ marginBottom: 24 }}>
-          <label className="form-label">Password</label>
-          <input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && submit()} placeholder="••••••••" />
-        </div>
+        {mode !== 'reset' && (
+          <div style={{ marginBottom: 24 }}>
+            <label className="form-label">Password</label>
+            <input className="form-input" type="password" value={password} onChange={e => setPassword(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && submit()} placeholder="••••••••" />
+            {mode === 'signin' && (
+              <button onClick={() => { setMode('reset'); setInlineError(''); setResetSent(false) }}
+                style={{ background: 'none', border: 'none', color: '#185FA5', cursor: 'pointer', fontSize: 12, padding: '6px 0 0' }}>
+                Forgot password?
+              </button>
+            )}
+          </div>
+        )}
+        {mode === 'reset' && !resetSent && (
+          <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 16, lineHeight: 1.5 }}>Enter your email and we'll send you a link to choose a new password.</div>
+        )}
+        {resetSent && (
+          <div style={{ background: '#e1f5ee', border: '0.5px solid #9FE1CB', borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 13, color: '#0F6E56', lineHeight: 1.5 }}>
+            ✅ Check your email — we sent a reset link to <strong>{email}</strong>. Open it on this device; it signs you in and asks for a new password. (Check spam if it's not there in 2 minutes.)
+          </div>
+        )}
 
         {confirmed && (
           <div style={{ background: '#e1f5ee', border: '0.5px solid #9FE1CB', borderRadius: 10, padding: '12px 14px', marginBottom: 16, fontSize: 13, color: '#0F6E56', lineHeight: 1.5 }}>
@@ -84,12 +113,12 @@ export default function AuthScreen() {
         )}
 
         <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', padding: '10px 0' }} onClick={submit} disabled={loading}>
-          {loading ? <Spinner /> : mode === 'signin' ? 'Sign in' : 'Create account'}
+          {loading ? <Spinner /> : mode === 'signin' ? 'Sign in' : mode === 'reset' ? 'Email me a reset link' : 'Create account'}
         </button>
 
         <div style={{ textAlign: 'center', marginTop: 16, fontSize: 13, color: '#6b7280' }}>
-          {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
-          <button onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
+          {mode === 'signin' ? "Don't have an account? " : mode === 'reset' ? 'Remembered it? ' : 'Already have an account? '}
+          <button onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setInlineError(''); setResetSent(false) }}
             style={{ background: 'none', border: 'none', color: '#0F6E56', cursor: 'pointer', fontWeight: 500 }}>
             {mode === 'signin' ? 'Sign up' : 'Sign in'}
           </button>

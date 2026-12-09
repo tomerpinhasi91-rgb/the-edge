@@ -3,6 +3,9 @@ import { createClient } from '@supabase/supabase-js'
 const SUPABASE_URL = 'https://gevhkkgywtdqppsqnhqq.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdldmhra2d5d3RkcXBwc3FuaHFxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MDUyNzIsImV4cCI6MjA5MDA4MTI3Mn0.9f5P7Aky09i-Yt7zlxBVou4hh59tWf2OaClB-VFzLnY'
 
+// Opened from a "reset your password" email? (checked before the client reads and clears the link)
+export const RECOVERY_LINK = (() => { try { return /type=recovery/.test(window.location.hash + window.location.search) } catch (e) { return false } })()
+
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true }
 })
