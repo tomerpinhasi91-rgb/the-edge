@@ -65,7 +65,7 @@
     }
   ],
   "share_target": {
-    "action": "/",
+    "action": "https://the-edge-b2b.vercel.app/",
     "method": "GET",
     "params": {
       "title": "share_title",
