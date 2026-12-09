@@ -126,6 +126,19 @@ export default function App() {
   const [view, setViewRaw] = useState(getPersistedView)
   const [activeId, setActiveIdRaw] = useState(getPersistedActive)
 
+  // Shared into the app from LinkedIn, a magazine or the browser (Android share sheet):
+  // open Lead Room → Triggers, which reads it and pulls out the buying signals
+  useEffect(() => {
+    if (!user) return
+    const q = new URLSearchParams(window.location.search)
+    const url = q.get('share_url') || '', text = q.get('share_text') || '', title = q.get('share_title') || ''
+    if (!url && !text) return
+    try { sessionStorage.setItem('te_share', JSON.stringify({ url, text, title })); sessionStorage.setItem('te_leadroom_tab', 'triggers') } catch (e) {}
+    window.history.replaceState({}, '', window.location.pathname)
+    setView('leadroom')
+    window.dispatchEvent(new CustomEvent('edge:shared'))
+  }, [user])
+
   // The chat (or anything else) can open the Sales Gym with a session ready to start
   useEffect(() => {
     const open = () => { setView('gym'); setTimeout(() => window.dispatchEvent(new CustomEvent('edge:gym-launch')), 120) }
