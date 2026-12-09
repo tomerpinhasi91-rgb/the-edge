@@ -7,6 +7,20 @@ import { initAnalytics } from './lib/analytics'
 
 initAnalytics()
 
+// Something shared into the app (Android share sheet): grab it before anything else touches the URL.
+// Accepts our names and the standard ones, in the query string or the hash.
+;(() => {
+  try {
+    const q = new URLSearchParams(window.location.search + '&' + window.location.hash.replace(/^#/, ''))
+    const get = (...k) => k.map(x => q.get(x)).find(Boolean) || ''
+    const share = { url: get('share_url', 'url', 'link'), text: get('share_text', 'text', 'body', 'description'), title: get('share_title', 'title', 'subject', 'name') }
+    if (share.url || share.text) {
+      sessionStorage.setItem('te_share_pending', JSON.stringify(share))
+      window.history.replaceState({}, '', '/')
+    }
+  } catch (e) {}
+})()
+
 // Register the service worker on every load: needed for the installed (Android / Home Screen) app,
 // the offline screen and phone alerts
 if ('serviceWorker' in navigator) {
