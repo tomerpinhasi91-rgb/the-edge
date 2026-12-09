@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "The Edge \u2014 Intelligence that closes deals",
+  "name": "The Edge — Intelligence that closes deals",
   "short_name": "The Edge",
   "description": "Sales intelligence for B2B reps: research companies, find decision-makers, catch buying triggers, and work your pipeline with an AI assistant.",
   "start_url": "/?source=app",
@@ -63,5 +63,14 @@
       "form_factor": "narrow",
       "label": "AI assistant that logs calls and sets reminders"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "share_title",
+      "text": "share_text",
+      "url": "share_url"
+    }
+  }
 }

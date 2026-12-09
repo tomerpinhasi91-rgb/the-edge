@@ -221,3 +221,34 @@ test('Sales Gym: buyer turn with coach + claim flag, method applied, scorecard s
   const quiet = await gym.turn({ userId: 'u1', setup: { ...setup, coaching: 'end' }, messages: msgs })
   assert.equal(quiet.coach, null)
 })
+
+test('trigger scan searches trade magazines and LinkedIn, and reads roundup articles in full', async () => {
+  const shared = require(api('_shared.js'))
+  const asked = []; let prompt = ''
+  shared.serper = async (q) => { asked.push(q); return /packagingnews/.test(q) ? [{ title: 'More than $1 billion: the year in plant investment', link: 'https://www.packagingnews.com.au/x' }] : [] }
+  shared.claude = async (sys, user) => { prompt = user; return '[{"company":"Safcol","trigger":"expansion","title":"$80M Edinburgh","body":"b","action":"a","source_url":"https://www.packagingnews.com.au/x","in_territory":true},{"company":"Mars","trigger":"investment","title":"pouch","body":"b","action":"a","in_territory":false}]' }
+  const site = require(api('_r_read-site.js')); site.readSite = async () => ({ text: 'Safcol $80M Edinburgh SA. Tip Top $130M Canning Vale WA.' })
+  delete require.cache[api('_triggers.js')]
+  const { runTriggerScan } = require(api('_triggers.js'))
+  const r = await runTriggerScan({ territory: 'WA & SA' })
+  assert.ok(asked.some(q => q.includes('site:linkedin.com/posts')))
+  assert.ok(asked.some(q => q.includes('site:packagingnews.com.au')))
+  assert.ok(asked.some(q => q.includes('site:businessnews.com.au') && q.includes('site:indaily.com.au')))
+  assert.match(prompt, /Full articles:[\s\S]*Tip Top \$130M/)
+  assert.deepEqual(r.items.map(i => i.company), ['Safcol', 'Mars']) // territory first
+  assert.equal(r.items[0].source_name, 'Packaging News')
+})
+
+test('article reader: LinkedIn link it cannot read asks for the pasted text; pasted text is used', async () => {
+  const shared = require(api('_shared.js'))
+  shared.claude = async () => '[{"company":"Tip Top","trigger":"expansion","title":"new line","body":"b","action":"a","in_territory":true}]'
+  const site = require(api('_r_read-site.js')); site.readSite = async () => ({ text: '' })
+  delete require.cache[api('_triggers.js')]
+  const { extractFromArticle, sourceOf } = require(api('_triggers.js'))
+  const miss = await extractFromArticle({}, { url: 'https://www.linkedin.com/posts/abc' })
+  assert.match(miss.error, /LinkedIn/)
+  const hit = await extractFromArticle({}, { url: 'https://www.linkedin.com/posts/abc', text: 'Proud to announce our new high-speed bread line is commissioned at Canning Vale after a year of work by the team.' })
+  assert.equal(hit.items[0].company, 'Tip Top')
+  assert.equal(hit.items[0].source_name, 'LinkedIn')
+  assert.equal(sourceOf('https://www.foodmag.com.au/a'), 'Food & Beverage Industry News')
+})

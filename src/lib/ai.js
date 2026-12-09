@@ -428,3 +428,7 @@ export const contactProviders = () => {
 // Buying-trigger scan for the rep's territory
 export const scanTriggers = (profile, exclude = []) =>
   authedPost('/api/triggers', { profile, exclude })
+
+// Pull every buying signal out of one article or post (link and/or pasted text)
+export const readArticleSignals = (profile, { url = '', text = '' }, exclude = []) =>
+  authedPost('/api/triggers', { action: 'read', profile, url, text, exclude })
