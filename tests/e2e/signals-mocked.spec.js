@@ -67,3 +67,33 @@ test('sharing a LinkedIn post into the app opens Triggers and reads it', async (
   expect(sent.url).toBe('https://www.linkedin.com/posts/someone_activity-123')
   expect(sent.text).toContain('commissioned at Canning Vale')
 })
+
+test('morning card shows territory triggers and a daily drill — no generic AI priorities', async ({ page }) => {
+  let aiCalls = 0, gymStarted = false
+  await setup(page)
+  await page.route('**/api/generate', r => { aiCalls++; return r.fulfill({ json: {} }) })
+  await page.route('**/api/gym', r => {
+    const b = r.request().postDataJSON()
+    if (b.action === 'history') return r.fulfill({ json: { sessions: [{ id: 'gym_1', date: '2026-12-08', card: { scores: { listening: 8, next_step: 4 }, next_drill: { scenario: 'closing', persona: 'owner', difficulty: 'realistic' } } }] } })
+    if (b.action === 'methods') return r.fulfill({ json: { items: [{ name: 'My method', text: '1. Always confirm the pain in the buyer\'s own words before pitching anything.' }] } })
+    if (b.action === 'turn') { gymStarted = true; return r.fulfill({ json: { buyer: 'So what are you proposing?', coach: null } }) }
+    return r.fulfill({ json: {} })
+  })
+  await page.evaluate((id) => {
+    localStorage.removeItem('te_briefing_' + new Date().toISOString().split('T')[0] + '_' + id)
+    localStorage.setItem('te_triggers_' + id, JSON.stringify({ at: new Date().toISOString(), items: [
+      { company: 'Tip Top', trigger: 'expansion', title: '$130M bakery rebuild', location: 'Canning Vale WA', in_territory: true },
+      { company: 'Mars Petcare', trigger: 'investment', title: 'pouch facility', in_territory: false }] }))
+  }, REP.id)
+  await page.goto('/'); await login(page)
+  await expect(page.getByText(/Buying triggers in your territory/)).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText('Tip Top')).toBeVisible()
+  await expect(page.getByText('Mars Petcare')).toHaveCount(0)
+  await expect(page.getByText(/confirm the pain in the buyer's own words/)).toBeVisible()
+  await expect(page.getByText(/weakest area is Next step/)).toBeVisible()
+  await expect(page.getByText("Today's priorities")).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/morning-card.png' })
+  expect(aiCalls).toBe(0)
+  await page.getByRole('button', { name: 'Start drill →' }).click()
+  await expect.poll(() => gymStarted, { timeout: 8000 }).toBe(true)
+})
