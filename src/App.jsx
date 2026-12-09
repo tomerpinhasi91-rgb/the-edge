@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useApp } from './lib/context'
+import NewPassword from './components/ui/NewPassword'
 import Sidebar from './components/layout/Sidebar'
 import MobileNav from './components/layout/MobileNav'
 import Toast from './components/ui/Toast'
@@ -204,6 +205,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <NewPassword />
       <Sidebar view={view} setView={setView} activeId={activeId} setActiveId={setActiveId} />
       <div className="main">
         <MorningBriefing accounts={accounts} user={user} setView={setView} setActiveId={setActiveId} />
