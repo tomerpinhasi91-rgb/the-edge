@@ -131,15 +131,22 @@ export default function TriggerWatch({ goToResearch, setActiveId, setView }) {
   }
 
   // Shared from LinkedIn / a magazine app on your phone → read it straight away
+  // (on open, or when something is shared while this tab is already showing)
   useEffect(() => {
     if (!user) return
-    let shared = null
-    try { shared = JSON.parse(sessionStorage.getItem(SHARE_KEY) || 'null'); sessionStorage.removeItem(SHARE_KEY) } catch (e) {}
-    if (!shared) return
-    const url = shared.url || firstUrl(shared.text)
-    const text = (shared.text || '').replace(url, '').trim()
-    setLink(url); if (text.length > 120) { setPasted(text); setShowPaste(true) }
-    readArticle({ url, text: text.length > 120 ? text : '' })
+    const take = () => {
+      let shared = null
+      try { shared = JSON.parse(sessionStorage.getItem(SHARE_KEY) || 'null'); sessionStorage.removeItem(SHARE_KEY) } catch (e) {}
+      if (!shared) return
+      const url = shared.url || firstUrl(shared.text)
+      const text = (shared.text || '').replace(url, '').trim()
+      setLink(url); if (text.length > 120) { setPasted(text); setShowPaste(true) }
+      readArticle({ url, text: text.length > 120 ? text : '' })
+    }
+    take()
+    const onShared = () => setTimeout(take, 30)
+    window.addEventListener('edge:shared', onShared)
+    return () => window.removeEventListener('edge:shared', onShared)
   }, [user])
 
   // Add the signal to an account or lead you already have

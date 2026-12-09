@@ -127,16 +127,17 @@ export default function App() {
   const [activeId, setActiveIdRaw] = useState(getPersistedActive)
 
   // Shared into the app from LinkedIn, a magazine or the browser (Android share sheet):
-  // open Lead Room → Triggers, which reads it and pulls out the buying signals
+  // open Lead Room → Triggers, which reads it and pulls out the buying signals.
+  // main.jsx stores it before sign-in finishes, so it survives the login screen too.
   useEffect(() => {
     if (!user) return
-    const q = new URLSearchParams(window.location.search)
-    const url = q.get('share_url') || '', text = q.get('share_text') || '', title = q.get('share_title') || ''
-    if (!url && !text) return
-    try { sessionStorage.setItem('te_share', JSON.stringify({ url, text, title })); sessionStorage.setItem('te_leadroom_tab', 'triggers') } catch (e) {}
-    window.history.replaceState({}, '', window.location.pathname)
+    let share = null
+    try { share = JSON.parse(sessionStorage.getItem('te_share_pending') || 'null'); sessionStorage.removeItem('te_share_pending') } catch (e) {}
+    if (!share || (!share.url && !share.text)) return
+    try { sessionStorage.setItem('te_share', JSON.stringify(share)); sessionStorage.setItem('te_leadroom_tab', 'triggers') } catch (e) {}
+    showToast('Reading what you shared…', 'success')
     setView('leadroom')
-    window.dispatchEvent(new CustomEvent('edge:shared'))
+    setTimeout(() => window.dispatchEvent(new CustomEvent('edge:shared')), 50)
   }, [user])
 
   // The chat (or anything else) can open the Sales Gym with a session ready to start

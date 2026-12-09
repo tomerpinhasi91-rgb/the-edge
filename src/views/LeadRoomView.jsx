@@ -80,7 +80,7 @@ export default function LeadRoomView({ setView, setActiveId }) {
   const [tab, setTab] = useState(() => { try { const t = sessionStorage.getItem('te_leadroom_tab'); sessionStorage.removeItem('te_leadroom_tab'); return t || 'prospect' } catch (e) { return 'prospect' } })
   // Something shared into the app while Lead Room is already open
   useEffect(() => {
-    const go = () => { try { sessionStorage.removeItem('te_leadroom_tab') } catch (e) {} setTab('x'); setTimeout(() => setTab('triggers'), 0) }
+    const go = () => { try { sessionStorage.removeItem('te_leadroom_tab') } catch (e) {} setTab('triggers') }
     window.addEventListener('edge:shared', go)
     return () => window.removeEventListener('edge:shared', go)
   }, [])
