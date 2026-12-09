@@ -9,6 +9,8 @@ initAnalytics()
 
 // Something shared into the app (Android share sheet): grab it before anything else touches the URL.
 // Accepts our names and the standard ones, in the query string or the hash.
+// Temporary: remember how the installed app was opened, to diagnose sharing from other apps
+try { window.__launchUrl = window.location.pathname + window.location.search + window.location.hash } catch (e) {}
 ;(() => {
   try {
     const q = new URLSearchParams(window.location.search + '&' + window.location.hash.replace(/^#/, ''))
