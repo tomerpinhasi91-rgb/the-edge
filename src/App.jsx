@@ -133,6 +133,10 @@ export default function App() {
     if (!user) return
     let share = null
     try { share = JSON.parse(sessionStorage.getItem('te_share_pending') || 'null'); sessionStorage.removeItem('te_share_pending') } catch (e) {}
+    // Temporary diagnostic: in the installed app, any launch that isn't the normal icon tap shows what arrived
+    const launched = window.__launchUrl || ''
+    const installed = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches
+    if (installed && !share && !/source=app/.test(launched)) showToast('Opened with: ' + (launched || '(nothing)').slice(0, 160), 'error')
     if (!share || (!share.url && !share.text)) return
     try { sessionStorage.setItem('te_share', JSON.stringify(share)); sessionStorage.setItem('te_leadroom_tab', 'triggers') } catch (e) {}
     showToast('Reading what you shared…', 'success')
