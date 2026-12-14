@@ -771,7 +771,7 @@ Stakeholder rules:
         try {
           setStatus('Found: ' + parsed.name + ' — finding & verifying emails...')
           const known = (parsed.stakeholders || []).map(s => ({ name: s.name, title: s.position, linkedin: s.linkedin_url }))
-          const wf = await findDecisionMakers(parsed.name, domain, known, known.length < 2, { maxFinder: 2, maxVerify: 3 })
+          const wf = await findDecisionMakers(parsed.name, domain, known, known.length < 2, { maxFinder: 1, maxVerify: 1 })
           if (!parsed.website && wf.domain) parsed.website = 'https://' + wf.domain
           parsed.emailPattern = wf.pattern || ''
           parsed.stakeholders = (wf.people || []).filter(p => p.verification !== 'invalid').slice(0, 5).map(p => {

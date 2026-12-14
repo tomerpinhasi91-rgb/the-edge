@@ -21,7 +21,7 @@ function ServiceHealthCard() {
     setLoading(false)
   }
   useEffect(() => { run() }, [])
-  const OPT = [['outlook', 'Outlook / Microsoft 365', 'MS_CLIENT_ID + MS_CLIENT_SECRET'], ['abnLookup', 'ABN Lookup', 'ABN_GUID'], ['apollo', 'Apollo (contacts)', 'APOLLO_API_KEY'], ['lusha', 'Lusha (phone numbers)', 'LUSHA_API_KEY'], ['firecrawl', 'Firecrawl (website reader)', 'FIRECRAWL_API_KEY — optional, Jina works without a key'], ['push', 'Phone alerts', 'VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY'], ['email', 'Briefing emails (Resend)', 'RESEND_API_KEY'], ['cron', 'Nightly job secret', 'CRON_SECRET'], ['sentry', 'Error alerts (Sentry)', 'VITE_SENTRY_DSN']]
+  const OPT = [['outlook', 'Outlook / Microsoft 365', 'MS_CLIENT_ID + MS_CLIENT_SECRET'], ['abnLookup', 'ABN Lookup', 'ABN_GUID'], ['apollo', 'Apollo (contacts)', 'APOLLO_API_KEY'], ['lusha', 'Lusha (phone numbers)', 'LUSHA_API_KEY'], ['prospeo', 'Prospeo (emails, before Hunter)', 'PROSPEO_API_KEY'], ['firecrawl', 'Firecrawl (website reader)', 'FIRECRAWL_API_KEY — optional, Jina works without a key'], ['push', 'Phone alerts', 'VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY'], ['email', 'Briefing emails (Resend)', 'RESEND_API_KEY'], ['cron', 'Nightly job secret', 'CRON_SECRET'], ['sentry', 'Error alerts (Sentry)', 'VITE_SENTRY_DSN']]
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

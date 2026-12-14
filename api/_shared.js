@@ -27,15 +27,44 @@ function request(hostname, path, { method = 'GET', headers = {}, body = null, ti
 
 // ── Serper (Google) ─────────────────────────────────────────────
 // kind: 'search' | 'news'. tbs: 'qdr:d' day, 'qdr:w' week, 'qdr:m' month
+// Google search via Serper; if Serper fails (e.g. out of credits) the same search goes to Tavily,
+// returned in Serper's shape so callers don't need to care which one answered.
+let lastSerperError = ''
 async function serper(q, { kind = 'search', num = 8, tbs } = {}) {
   const key = process.env.SERPER_API_KEY
-  if (!key) return []
-  const body = { q, gl: 'au', hl: 'en', num }
-  if (tbs) body.tbs = tbs
-  const r = await request('google.serper.dev', '/' + kind, { method: 'POST', headers: { 'X-API-KEY': key }, body })
-  if (!r.ok || !r.data) return []
-  return kind === 'news' ? (r.data.news || []) : (r.data.organic || [])
+  if (key) {
+    const body = { q, gl: 'au', hl: 'en', num }
+    if (tbs) body.tbs = tbs
+    const r = await module.exports.request('google.serper.dev', '/' + kind, { method: 'POST', headers: { 'X-API-KEY': key }, body })
+    if (r.ok && r.data) { lastSerperError = ''; return kind === 'news' ? (r.data.news || []) : (r.data.organic || []) }
+    lastSerperError = (r.data && r.data.message) || ('HTTP ' + r.status)
+  }
+  if (kind !== 'search' && kind !== 'news') return [] // Maps / places have no fallback
+  return tavilySearch(q, { topic: kind === 'news' ? 'news' : 'general', tbs, num })
 }
+
+// Tavily in Serper's result shape. Google operators are translated: site:x → include_domains,
+// -site:x → exclude_domains, qdr:m → time_range month.
+const TBS_RANGE = { 'qdr:d': 'day', 'qdr:w': 'week', 'qdr:m': 'month', 'qdr:m6': 'year', 'qdr:y': 'year' }
+async function tavilySearch(q, { topic = 'general', tbs, num = 8 } = {}) {
+  const key = process.env.TAVILY_API_KEY
+  if (!key) return []
+  const include = [], exclude = []
+  let query = String(q || '')
+    .replace(/(^|\s)-site:(\S+)/g, (_, sp, d) => { exclude.push(d); return sp })
+    .replace(/(^|[\s(])site:(\S+?)(?=[\s)]|$)/g, (_, sp, d) => { include.push(d.replace(/\/.*$/, '')); return sp })
+    .replace(/\(\s*(OR\s*)*\)/g, ' ').replace(/^\s*OR\s+|\s+OR\s*$/g, ' ').replace(/-filetype:\S+/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+  const body = { query: query || q, topic, max_results: Math.min(20, num || 8), search_depth: 'basic' }
+  if (include.length) body.include_domains = [...new Set(include)].slice(0, 20)
+  if (exclude.length) body.exclude_domains = [...new Set(exclude)].slice(0, 20)
+  if (tbs && TBS_RANGE[tbs]) body.time_range = TBS_RANGE[tbs]
+  if (topic === 'general') body.country = 'australia'
+  const r = await module.exports.request('api.tavily.com', '/search', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body, timeoutMs: 20000 })
+  if (!r.ok || !r.data) return []
+  return (r.data.results || []).map(x => ({ title: x.title || '', link: x.url || '', snippet: String(x.content || '').slice(0, 300), date: x.published_date || '', source: 'Tavily' }))
+}
+const serperStatus = () => lastSerperError
 
 // ── Anthropic ───────────────────────────────────────────────────
 // Tries each model in turn; a 404 means that model name was retired, so move on.
@@ -163,4 +192,5 @@ const todayAU = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Austra
 
 const uid = () => require('crypto').randomUUID()
 
-module.exports = { request, serper, claude, parseJSON, sbGet, sbPatch, sbAdminUsers, sbUpdateUserMeta, sendEmail, pool, todayAU, uid, integrationsGet, integrationsPut, integrationsDelete, signState, verifyState, SUPABASE_HOST }
+module.exports = {
+  tavilySearch, serperStatus, request, serper, claude, parseJSON, sbGet, sbPatch, sbAdminUsers, sbUpdateUserMeta, sendEmail, pool, todayAU, uid, integrationsGet, integrationsPut, integrationsDelete, signState, verifyState, SUPABASE_HOST }

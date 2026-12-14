@@ -26,6 +26,7 @@ export const STATUS_LABEL = {
   unknown: { text: '? Unverified', color: '#9ca3af' },
   invalid: { text: '✗ Invalid', color: '#A32D2D' },
   webmail: { text: '~ Personal email', color: '#BA7517' },
+  pattern: { text: '~ Pattern guess', color: '#BA7517' },
   disposable: { text: '✗ Disposable', color: '#A32D2D' },
 }
 
@@ -145,7 +146,7 @@ export default function ContactWaterfall({ account, save, showToast }) {
               </div>
             )
           })}
-          <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Added {result.added}, updated {result.updated}{result.used ? ` · Hunter credits used: ${(result.used.domainSearch || 0) + (result.used.finder || 0)} searches, ${result.used.verify || 0} verifications` : ''}</div>
+          <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 8 }}>Added {result.added}, updated {result.updated}{result.used ? ` · ${result.used.cached ? 'reused saved results · ' : ''}${result.used.patternGuesses ? result.used.patternGuesses + ' from the email pattern (free) · ' : ''}paid lookups: ${(result.used.domainSearch || 0) + (result.used.finder || 0) + (result.used.prospeo || 0)}, checks: ${result.used.verify || 0}` : ''}{result.credits && typeof result.credits.hunter === 'number' ? ` · Hunter credits left: ${result.credits.hunter}` : ''}</div>
         </Modal>
       )}
     </>
