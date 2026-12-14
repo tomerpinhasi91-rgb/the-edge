@@ -6,6 +6,7 @@ const api = (f) => path.join(__dirname, '../../api', f)
 
 test('contact waterfall: finds, matches, verifies and respects credit caps', async () => {
   const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  shared.sbGet = async () => ({ ok: true, data: [] }); shared.integrationsPut = async () => ({ ok: true })
   auth.requireUser = async () => ({ id: 'u1' })
   shared.serper = async () => [
     { title: 'Jane Smith - Operations Manager - Acme Foods | LinkedIn', link: 'https://au.linkedin.com/in/jane', snippet: 'Acme Foods' },
@@ -24,8 +25,10 @@ test('contact waterfall: finds, matches, verifies and respects credit caps', asy
   assert.equal(res.c, 200)
   const names = res.b.people.map(p => p.name)
   assert.ok(names.includes('Jane Smith') && names.includes('Bob Lee') && !names.includes('Random Person'))
-  assert.equal(res.b.people.find(p => p.name === 'Bob Lee').verification, 'valid')
-  assert.equal(res.b.used.finder, 1)
+  // Hunter gave the pattern {first}, so Bob gets a free pattern guess (then verified) instead of a paid find
+  const bob = res.b.people.find(p => p.name === 'Bob Lee')
+  assert.equal(bob.email, 'bob@acme.com.au'); assert.equal(bob.verification, 'valid')
+  assert.equal(res.b.used.finder, 0)
 })
 
 test('trigger scan keeps only valid, named triggers and ranks approvals first', async () => {
@@ -76,6 +79,7 @@ test('mobile lookup (Lusha) picks a mobile and only runs for the chosen person',
 
 test('email lookup for one person: Hunter first, falls back to Lusha, then verifies', async () => {
   const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  shared.sbGet = async () => ({ ok: true, data: [] }); shared.integrationsPut = async () => ({ ok: true }); delete process.env.PROSPEO_API_KEY
   auth.requireUser = async () => ({ id: 'u1' })
   const calls = []
   shared.request = async (host, p) => {
@@ -93,7 +97,7 @@ test('email lookup for one person: Hunter first, falls back to Lusha, then verif
   assert.equal(res.c, 200)
   assert.equal(res.b.people[0].email, 'kim@acme.com.au')
   assert.equal(res.b.people[0].verification, 'valid')
-  assert.deepEqual(calls, ['api.hunter.io/v2/email-finder', 'api.lusha.com/v2/person', 'api.hunter.io/v2/email-verifier'])
+  assert.deepEqual(calls, ['api.hunter.io/v2/account', 'api.hunter.io/v2/email-finder', 'api.lusha.com/v2/person', 'api.hunter.io/v2/email-verifier'])
 })
 
 test('chat: looks up the account, proposes a confirmable action, never writes itself', async () => {
@@ -251,4 +255,83 @@ test('article reader: LinkedIn link it cannot read asks for the pasted text; pas
   assert.equal(hit.items[0].company, 'Tip Top')
   assert.equal(hit.items[0].source_name, 'LinkedIn')
   assert.equal(sourceOf('https://www.foodmag.com.au/a'), 'Food & Beverage Industry News')
+})
+
+test('search falls back to Tavily when Serper is out of credits, translating site: filters', async () => {
+  delete require.cache[api('_shared.js')]
+  const shared = require(api('_shared.js')) // fresh copy: earlier tests replaced serper with a fake
+  const realReq = shared.request; const sent = []
+  shared.request = async (h, p, o) => { sent.push({ h, body: o.body }); return h.includes('serper') ? { ok: false, status: 400, data: { message: 'Not enough credits' } } : { ok: true, data: { results: [{ title: 'Plant upgrade', url: 'https://www.packagingnews.com.au/a', content: 'x', published_date: '2026-12-01' }] } } }
+  process.env.SERPER_API_KEY = 's'; process.env.TAVILY_API_KEY = 't'
+  const r = await shared.serper('(site:packagingnews.com.au OR site:foodmag.com.au) investment -site:gov.au', { kind: 'news', tbs: 'qdr:m' })
+  shared.request = realReq
+  assert.equal(r[0].link, 'https://www.packagingnews.com.au/a')
+  const tv = sent.find(x => x.h === 'api.tavily.com').body
+  assert.deepEqual(tv.include_domains, ['packagingnews.com.au', 'foodmag.com.au'])
+  assert.deepEqual(tv.exclude_domains, ['gov.au'])
+  assert.equal(tv.time_range, 'month'); assert.equal(tv.topic, 'news')
+  assert.equal(tv.query, 'investment')
+  assert.match(shared.serperStatus(), /Not enough credits/)
+})
+
+test('contact waterfall saves credits: cache, free count check, 3-email domain search, pattern guesses, Prospeo before Hunter', async () => {
+  const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  auth.requireUser = async () => ({ id: 'u1' })
+  const store = {}; const calls = []
+  shared.sbGet = async (p) => { const k = decodeURIComponent(p.split('&key=eq.')[1] || ''); return { ok: true, data: store[k] ? [{ data: store[k], updated_at: new Date().toISOString() }] : [] } }
+  shared.integrationsPut = async (u, prov, k, d) => { store[k] = d; return { ok: true } }
+  shared.serper = async () => [{ title: 'Jane Smith - Operations Manager - Acme Foods | LinkedIn', link: 'https://au.linkedin.com/in/jane', snippet: 'Acme Foods' }, { title: 'Bob Lee - Plant Manager - Acme Foods | LinkedIn', link: 'https://au.linkedin.com/in/bob', snippet: 'Acme Foods' }]
+  shared.request = async (host, p, o) => {
+    calls.push(host + p.split('?')[0])
+    if (p.startsWith('/v2/account')) return { ok: true, data: { data: { requests: { credits: { used: 10, available: 50 } } } } }
+    if (p.startsWith('/v2/email-count')) return { ok: true, data: { data: { total: 12 } } }
+    if (p.startsWith('/v2/domain-search')) { assert.match(p, /limit=3/); assert.match(p, /seniority=senior,executive/); return { ok: true, data: { data: { domain: 'acme.com.au', pattern: '{first}.{last}', emails: [] } } } }
+    if (p.startsWith('/v2/email-verifier')) return { ok: true, data: { data: { status: 'valid', score: 92 } } }
+    return { ok: false }
+  }
+  process.env.HUNTER_API_KEY = 'h'; process.env.PROSPEO_API_KEY = 'p'; delete process.env.APOLLO_API_KEY; delete process.env.LUSHA_API_KEY
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const handler = require(api('_r_contacts-waterfall.js'))
+  const mk = () => ({ setHeader() {}, status(c) { this.c = c; return this }, json(b) { this.b = b; return this }, end() { return this } })
+  const res = mk()
+  await handler({ method: 'POST', headers: {}, body: { company: 'Acme Foods', domain: 'acme.com.au', maxFinder: 2, maxVerify: 1 } }, res)
+  assert.equal(res.c, 200)
+  const jane = res.b.people.find(p => p.name === 'Jane Smith'), bob = res.b.people.find(p => p.name === 'Bob Lee')
+  assert.equal(jane.email, 'jane.smith@acme.com.au'); assert.equal(bob.email, 'bob.lee@acme.com.au')
+  assert.equal(res.b.used.finder, 0); assert.equal(res.b.used.prospeo, 0) // pattern covered everyone — no paid finds
+  assert.equal(res.b.used.verify, 1)
+  assert.ok(!calls.includes('api.hunter.io/v2/email-finder'))
+  // Second research of the same company: domain search comes from the cache
+  calls.length = 0
+  const res2 = mk()
+  await handler({ method: 'POST', headers: {}, body: { company: 'Acme Foods', domain: 'acme.com.au', maxVerify: 0 } }, res2)
+  assert.ok(!calls.some(c => c.includes('domain-search') || c.includes('email-count')))
+  assert.ok(res2.b.used.cached >= 1)
+  // One person on demand: Prospeo verified hit → Hunter never called, result cached
+  calls.length = 0
+  shared.request = async (host, p) => { calls.push(host + p.split('?')[0]); if (host === 'api.prospeo.io') return { ok: true, data: { person: { email: { email: 'kim.ng@acme.com.au', status: 'VERIFIED' } } } }; if (p.startsWith('/v2/account')) return { ok: true, data: { data: { requests: { credits: { used: 10, available: 50 } } } } }; return { ok: false } }
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const h2 = require(api('_r_contacts-waterfall.js'))
+  const res3 = mk()
+  await h2({ method: 'POST', headers: {}, body: { emailOnly: true, domain: 'acme.com.au', people: [{ name: 'Kim Ng' }] } }, res3)
+  assert.equal(res3.b.people[0].email, 'kim.ng@acme.com.au'); assert.equal(res3.b.people[0].verification, 'valid')
+  assert.deepEqual(calls.filter(c => !c.includes('/v2/account')), ['api.prospeo.io/enrich-person'])
+  const res4 = mk(); calls.length = 0
+  await h2({ method: 'POST', headers: {}, body: { emailOnly: true, domain: 'acme.com.au', people: [{ name: 'Kim Ng' }] } }, res4)
+  assert.equal(res4.b.used.cached, 1); assert.deepEqual(calls, [])
+})
+
+test('Hunter is skipped when its credits are nearly used up', async () => {
+  const shared = require(api('_shared.js')); const auth = require(api('_auth.js'))
+  auth.requireUser = async () => ({ id: 'u2' })
+  shared.sbGet = async () => ({ ok: true, data: [] }); shared.integrationsPut = async () => ({ ok: true })
+  const calls = []
+  shared.request = async (host, p) => { calls.push(p.split('?')[0]); if (p.startsWith('/v2/account')) return { ok: true, data: { data: { requests: { credits: { used: 49, available: 50 } } } } }; return { ok: false } }
+  delete process.env.PROSPEO_API_KEY; delete process.env.LUSHA_API_KEY
+  delete require.cache[api('_r_contacts-waterfall.js')]
+  const handler = require(api('_r_contacts-waterfall.js'))
+  const res = { setHeader() {}, status(c) { this.c = c; return this }, json(b) { this.b = b; return this }, end() { return this } }
+  await handler({ method: 'POST', headers: {}, body: { emailOnly: true, domain: 'acme.com.au', people: [{ name: 'Kim Ng' }] } }, res)
+  assert.deepEqual(calls, ['/v2/account'])
+  assert.equal(res.b.credits.hunter, 1)
 })

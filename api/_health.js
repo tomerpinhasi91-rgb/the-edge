@@ -15,14 +15,19 @@ async function runHealthChecks() {
     check('Serper (Google)', async () => {
       if (!process.env.SERPER_API_KEY) throw new Error('SERPER_API_KEY not set')
       const r = await request('google.serper.dev', '/search', { method: 'POST', headers: { 'X-API-KEY': process.env.SERPER_API_KEY }, body: { q: 'test', num: 1 } })
-      if (!r.ok) throw new Error('HTTP ' + r.status); return 'ok'
+      if (!r.ok) throw new Error((r.status === 400 || r.status === 403 ? 'Out of credits? ' : '') + ((r.data && r.data.message) || 'HTTP ' + r.status) + (process.env.TAVILY_API_KEY ? ' — searches are going to Tavily instead' : ''))
+      return 'ok'
     }),
     check('Hunter (emails)', async () => {
       if (!process.env.HUNTER_API_KEY) throw new Error('HUNTER_API_KEY not set')
       const r = await request('api.hunter.io', '/v2/account?api_key=' + process.env.HUNTER_API_KEY)
       if (!r.ok) throw new Error('HTTP ' + r.status)
-      const s = r.data && r.data.data && r.data.data.requests && r.data.data.requests.searches
-      return s ? `${s.used}/${s.available} searches used this month` : 'ok'
+      const rq = r.data && r.data.data && r.data.data.requests
+      const s = rq && (rq.credits || rq.searches)
+      if (!s) return 'ok'
+      const left = Math.max(0, Math.round(s.available - s.used))
+      if (left < 3) throw new Error(`Credits used up (${s.used}/${s.available}) — resets next month; Prospeo/pattern guesses still work`)
+      return `${left} of ${s.available} credits left this month`
     }),
     ...(process.env.ABN_GUID ? [check('ABN Lookup', async () => {
       const r = await require('./_r_abn').lookupByName('Woolworths Group', 'NSW')

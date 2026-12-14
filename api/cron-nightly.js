@@ -149,9 +149,12 @@ module.exports = async function handler(req, res) {
     const results = await pool(tasks, 6, async (t) => {
       if (t.kind === 'sweep') return { ...(await sweepAccount(t.row, today)), userId: t.row.user_id, kind: 'sweep' }
       const meta = t.user.user_metadata || {}
+      // The scan looks back a month, so every 3rd night is enough — saves ~2/3 of the search credits
+      const last = meta.te_triggers && (meta.te_triggers.at || meta.te_triggers.date)
+      if (last && (Date.now() - new Date(last).getTime()) < 2.5 * 864e5) return { kind: 'trigger', userId: t.user.id, items: [], skipped: true }
       const exclude = (byUser[t.user.id] || []).map(r => r.data.name)
       const scan = await runTriggerScan(meta.te_profile, { exclude })
-      const stored = { date: today, items: scan.items }
+      const stored = { date: today, at: new Date().toISOString(), items: scan.items }
       await sbUpdateUserMeta(t.user.id, { ...meta, te_triggers: stored })
       return { kind: 'trigger', userId: t.user.id, items: scan.items }
     }, deadline)

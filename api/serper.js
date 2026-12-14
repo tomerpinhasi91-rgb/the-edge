@@ -35,7 +35,17 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
 
   const API_KEY = process.env.SERPER_API_KEY;
-  if (!API_KEY) return res.status(500).json({ error: 'SERPER_API_KEY not configured' });
+  const { tavilySearch } = require('./_shared');
+  // Serper out of credits / not set: answer the same search from Tavily (same result shape)
+  const fallback = async (q, opts, why) => {
+    const [organic, news] = await Promise.all([
+      tavilySearch(q, { num: opts.num || 8 }),
+      opts.webOnly ? Promise.resolve([]) : tavilySearch(q, { topic: 'news', tbs: 'qdr:m6', num: 5 }),
+    ]);
+    if (!organic.length && !news.length && why) return res.status(502).json({ error: why });
+    return res.status(200).json({ organic, news, knowledgeGraph: null, answerBox: null, peopleAlsoAsk: [], via: 'tavily' });
+  };
+  if (!API_KEY) { if (req.body && req.body.type !== 'maps' && req.body.query) return fallback(req.body.query, req.body, 'SERPER_API_KEY not configured'); return res.status(500).json({ error: 'SERPER_API_KEY not configured' }); }
 
   const { query, num, gl, hl, dateRestrict, type, webOnly } = req.body || {};
   if (!query) return res.status(400).json({ error: 'query required' });
@@ -48,7 +58,7 @@ module.exports = async function handler(req, res) {
       const mapsRes = await httpsPost('https://google.serper.dev/maps', headers, {
         q: query, gl: gl || 'au', hl: hl || 'en', num: num || 10
       });
-      if (!mapsRes.ok) return res.status(mapsRes.status).json({ error: mapsRes.data?.message || 'Serper maps error' });
+      if (!mapsRes.ok) return res.status(mapsRes.status).json({ error: 'Google Maps search unavailable (' + (mapsRes.data?.message || 'Serper ' + mapsRes.status) + ') — top up Serper credits' });
       return res.status(200).json({ places: mapsRes.data.places || [] });
     } catch(err) {
       console.error('Serper maps error:', err);
@@ -68,7 +78,7 @@ module.exports = async function handler(req, res) {
       webOnly ? Promise.resolve({ ok: true, data: { news: [] } }) : httpsPost('https://google.serper.dev/news', headers, newsBody)
     ]);
 
-    if (!searchRes.ok) return res.status(searchRes.status).json({ error: searchRes.data?.message || 'Serper error' });
+    if (!searchRes.ok) return fallback(query, { num, webOnly }, searchRes.data?.message || 'Serper error');
 
     return res.status(200).json({
       organic:        searchRes.data.organic        || [],
